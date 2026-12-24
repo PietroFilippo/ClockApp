@@ -220,21 +220,6 @@
     margin-bottom: 10px;
 }
 
-.active-timers-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 0 16px;
-    margin-bottom: 8px;
-}
-
-.active-timers-header h3 {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--text-secondary);
-    margin: 0;
-}
-
 .active-timers-list {
     display: flex;
     flex-direction: column;
@@ -358,15 +343,6 @@
     50% {
         opacity: 0.4;
     }
-}
-
-/* No Active Timers */
-
-.no-active-timers {
-    text-align: center;
-    color: var(--text-secondary);
-    padding: 20px 0;
-    font-size: 14px;
 }
 
 /* The "+" and "Back" header buttons share the header styles in components/header.css */

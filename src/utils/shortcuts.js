@@ -17,8 +17,18 @@ let suspended = false; // While a new shortcut is being recorded
 let unavailable = []; // Accelerators Windows refused because another program already uses them
 let applyCount = 0;
 
+// Keys whose DOM name isn't the one Electron expects in a global shortcut
+const KEY_NAMES = { ' ': 'Space', '+': 'Plus', ARROWUP: 'Up', ARROWDOWN: 'Down', ARROWLEFT: 'Left', ARROWRIGHT: 'Right' };
+
 export function getKeybinds() {
-    return loadJSON(STORAGE_KEYS.STOPWATCH_KEYBINDS, { ...DEFAULT_KEYBINDS }, isPlainObject);
+    const saved = loadJSON(STORAGE_KEYS.STOPWATCH_KEYBINDS, {}, isPlainObject);
+    const keybinds = { ...DEFAULT_KEYBINDS };
+    for (const action of Object.keys(DEFAULT_KEYBINDS)) {
+        if (typeof saved[action] !== 'string') continue;
+        // Shortcuts recorded by versions up to 3.4.0 can still have the DOM names
+        keybinds[action] = saved[action].replace(/(?<=\+)(ARROW\w+| |\+)$/, name => KEY_NAMES[name] || name);
+    }
+    return keybinds;
 }
 
 export const isGlobalEnabled = () => globalEnabled;
@@ -41,17 +51,17 @@ export function runShortcutAction(action) {
     }
 }
 
-// Turn a keydown event into an Electron accelerator like "Alt+P" (null for a lone modifier key)
+// Turn a keydown event into an Electron accelerator like "Alt+P" (null for a lone modifier or a dead key)
 export function eventToAccelerator(e) {
     const key = e.key.toUpperCase();
-    if (['CONTROL', 'ALT', 'SHIFT', 'META'].includes(key)) return null;
+    if (['CONTROL', 'ALT', 'ALTGRAPH', 'SHIFT', 'META', 'DEAD', 'PROCESS', 'UNIDENTIFIED'].includes(key)) return null;
 
     const parts = [];
     if (e.ctrlKey) parts.push('Ctrl');
     if (e.altKey) parts.push('Alt');
     if (e.shiftKey) parts.push('Shift');
     if (e.metaKey) parts.push('Command');
-    parts.push(key);
+    parts.push(KEY_NAMES[key] || key);
     return parts.join('+');
 }
 

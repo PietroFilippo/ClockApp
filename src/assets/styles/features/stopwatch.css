@@ -68,29 +68,6 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* Laps Settings */
-.lap-color-settings {
-    display: flex;
-    justify-content: center;
-    gap: 20px;
-    margin-bottom: 15px;
-    padding: 10px;
-}
-
-.lap-color-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    cursor: pointer;
-    padding: 8px 12px;
-    background: var(--surface-color);
-    border-radius: var(--radius-md);
-}
-
-.lap-color-item:hover {
-    background: var(--surface-raised);
-}
-
 .color-dot {
     width: 16px;
     height: 16px;

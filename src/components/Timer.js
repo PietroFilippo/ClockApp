@@ -2,12 +2,12 @@
 import { timerManager } from '../modules/TimerManager.js';
 import { audioManager } from '../utils/AudioManager.js';
 import { showModal } from '../utils/modal.js';
-import { showAlert, showConfirm, truncate, confirmDelete } from '../utils/notification.js';
+import { showAlert, confirmDelete } from '../utils/notification.js';
 import { escapeHtml } from '../utils/sanitize.js';
 import { openSoundPicker } from '../utils/SoundPicker.js';
 import { openSoundSettingsModal } from '../utils/SoundSettingsModal.js';
 import { contextMenu } from '../utils/contextMenu.js';
-import { STORAGE_KEYS, DEFAULT_SOUND, LIMITS } from '../utils/constants.js';
+import { STORAGE_KEYS, LIMITS } from '../utils/constants.js';
 import { SwipeToDelete } from '../utils/SwipeToDelete.js';
 import { formatTime, attachTimeInputValidation } from '../utils/time.js';
 
@@ -26,7 +26,7 @@ export function Timer() {
     let recents = [];
     let savedTimers = [];
     let selectedRecents = new Set();
-    let currentMode = null; 
+    let currentMode = null;
     let selectedTimerId = null; // which timer is shown in the detail view
     let activeTab = localStorage.getItem(STORAGE_KEYS.TIMER_ACTIVE_TAB) || 'recents';
 
@@ -352,7 +352,14 @@ export function Timer() {
         const activeTimers = timerManager.getAllTimers();
 
         if (activeTimers.length === 0) {
-            // Show the inline picker when there are no active timers
+            // Show the inline picker when there are no active timers. If it's already there, leave it
+            // alone: it can hold a time that hasn't been started yet
+            if (section.querySelector('.timer-picker')) {
+                // The chosen sound may have just been deleted in the sound settings
+                section.querySelector('#timer-sound-trigger').textContent =
+                    audioManager.getSoundName(section.querySelector('#timer-sound-value').value);
+                return;
+            }
             section.innerHTML = renderInlinePicker();
             setupInlinePickerListeners();
             return;
@@ -475,6 +482,13 @@ export function Timer() {
         if (secondsInput) attachTimeInputValidation(secondsInput, 59, { maxDigits: 2 });
     }
 
+    // A timer of 0 seconds can't run: say so rather than closing the dialog as if it had been saved
+    function hasDuration(h, m, s) {
+        if (h > 0 || m > 0 || s > 0) return true;
+        showAlert('Set a time greater than 0.', 'Invalid');
+        return false;
+    }
+
     function startFromInlinePicker() {
         const h = Number(container.querySelector('#hours').value);
         const m = Number(container.querySelector('#minutes').value);
@@ -482,7 +496,7 @@ export function Timer() {
         const label = container.querySelector('#timer-label').value || '';
         const soundId = container.querySelector('#timer-sound-value').value;
 
-        if (h === 0 && m === 0 && s === 0) return;
+        if (!hasDuration(h, m, s)) return;
 
         audioManager.setLastUsedSound(soundId);
         timerManager.start(h, m, s, label, soundId);
@@ -655,7 +669,7 @@ export function Timer() {
                 const label = ov.querySelector('#modal-label').value || '';
                 const soundId = ov.querySelector('#modal-sound-value').value;
 
-                if (h === 0 && m === 0 && s === 0) return;
+                if (!hasDuration(h, m, s)) return false;
 
                 audioManager.setLastUsedSound(soundId);
                 localStorage.setItem(STORAGE_KEYS.TIMER_SELECTED_SOUND, soundId);
@@ -686,6 +700,7 @@ export function Timer() {
         const recent = recents.find(r => r.id === id);
         const label = recent ? (recent.label || 'Timer') : 'this timer';
         if (await confirmDelete(label, 'Recent Timer')) {
+            selectedRecents.delete(id);
             timerManager.deleteRecentTimer(id);
             render();
         }
@@ -695,6 +710,7 @@ export function Timer() {
         const saved = savedTimers.find(s => s.id === id);
         const label = saved ? (saved.label || 'Timer') : 'this timer';
         if (await confirmDelete(label, 'Saved Timer')) {
+            selectedRecents.delete(id);
             timerManager.deleteSavedTimer(id);
             render();
         }
@@ -814,6 +830,8 @@ export function Timer() {
                 const seconds = Number(ov.querySelector('#modal-seconds').value);
                 const label = ov.querySelector('#modal-label').value;
                 const soundId = ov.querySelector('#modal-sound-value').value;
+
+                if (!hasDuration(hours, minutes, seconds)) return false;
 
                 if (isSaved) {
                     timerManager.updateSavedTimer(id, { hours, minutes, seconds, label, soundId });

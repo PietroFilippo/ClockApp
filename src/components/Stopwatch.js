@@ -2,9 +2,10 @@ import { stopwatchManager } from '../modules/StopwatchManager.js';
 import { showAlert } from '../utils/notification.js';
 import { ColorPicker } from '../utils/ColorPicker.js';
 import { KeybindManager } from '../utils/KeybindManager.js';
-import { STORAGE_KEYS, COLORS, LIMITS } from '../utils/constants.js';
+import { STORAGE_KEYS, COLORS } from '../utils/constants.js';
 import { loadJSON } from '../utils/storage.js';
 import { AnalogStopwatch } from '../utils/AnalogStopwatch.js';
+import { isWindowVisible } from '../utils/visibility.js';
 
 export function Stopwatch() {
   const container = document.createElement('div');
@@ -28,6 +29,10 @@ export function Stopwatch() {
         closeColorPicker();
       } else if (showColorSelection) {
         showColorSelection = false;
+        render();
+      } else if (showKeybindsModal) {
+        // While a shortcut is being recorded, Escape only cancels that (see KeybindManager)
+        showKeybindsModal = false;
         render();
       }
     }
@@ -333,7 +338,7 @@ export function Stopwatch() {
       }
     }
 
-    if (state.isRunning) {
+    if (state.isRunning && isWindowVisible()) {
       startInterval();
     } else {
       stopInterval();
@@ -413,16 +418,13 @@ export function Stopwatch() {
     }, 0);
   }
 
+  // The manager announces every change with 'stopwatch-update', which renders
   function toggle() {
-    const state = stopwatchManager.getState();
-    if (state.isRunning) {
+    if (stopwatchManager.isRunning) {
       stopwatchManager.stop();
-      stopInterval();
     } else {
       stopwatchManager.start();
-      startInterval();
     }
-    render();
   }
 
   function initAnalog() {
@@ -565,13 +567,11 @@ export function Stopwatch() {
   }
 
   function lapOrReset() {
-    const state = stopwatchManager.getState();
-    if (state.isRunning) {
+    if (stopwatchManager.isRunning) {
       stopwatchManager.lap();
     } else {
       stopwatchManager.reset();
     }
-    render();
   }
 
   function updateDisplay(state) {
@@ -664,12 +664,14 @@ export function Stopwatch() {
   render();
 
   document.addEventListener('stopwatch-update', render);
+  document.addEventListener('window-visibility', render);
 
   return {
     element: container,
     cleanup: () => {
       stopInterval();
       document.removeEventListener('stopwatch-update', render);
+      document.removeEventListener('window-visibility', render);
       removeCloseSpeedListener();
       window.removeEventListener('keydown', handleEsc);
       keybindManager.cleanup();
@@ -677,6 +679,4 @@ export function Stopwatch() {
       if (analogInstance) { analogInstance.destroy(); analogInstance = null; }
     }
   };
-
-};
-
+}

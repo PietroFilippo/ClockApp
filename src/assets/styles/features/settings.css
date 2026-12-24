@@ -179,25 +179,6 @@
     opacity: 1;
 }
 
-.sound-category-header {
-    font-size: 14px;
-    color: var(--text-secondary);
-    margin: 15px 0 10px;
-    font-weight: 600;
-    cursor: pointer;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    user-select: none;
-    padding: 5px 10px;
-    border-radius: 4px;
-}
-
-.sound-category-header:hover {
-    background: rgba(255, 255, 255, 0.05);
-}
-
-
 .color-picker-left {
     display: flex;
     gap: 10px;
@@ -546,8 +527,7 @@
     aspect-ratio: 1;
 }
 
-.custom-color-swatch,
-.custom-color-slot-empty {
+.custom-color-swatch {
     width: 100%;
     height: 100%;
     border-radius: 50%;
@@ -578,11 +558,6 @@
     font-weight: bold;
     pointer-events: none;
     text-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
-}
-
-.custom-color-slot-empty {
-    border: 1px dashed #555;
-    cursor: default;
 }
 
 .colors-container {

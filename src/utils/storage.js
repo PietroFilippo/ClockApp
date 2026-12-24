@@ -16,4 +16,9 @@ export function loadJSON(key, fallback, isValid = () => true) {
     return fallback;
 }
 
-export const isPlainObject = (value) => typeof value === 'object' && !Array.isArray(value);
+export const isPlainObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+// Read a saved list, leaving out entries that aren't usable instead of letting one break the whole view
+export function loadList(key, isValidItem = () => true) {
+    return loadJSON(key, [], Array.isArray).filter(item => isPlainObject(item) && isValidItem(item));
+}

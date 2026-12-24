@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     minimizeWindow: () => ipcRenderer.send('window-minimize'),
     maximizeWindow: () => ipcRenderer.send('window-maximize'),
     closeWindow: () => ipcRenderer.send('window-close'),
+    onWindowVisibility: (callback) => ipcRenderer.on('window-visibility', (event, isVisible) => callback(isVisible)),
     pickCustomPosition: () => ipcRenderer.invoke('pick-custom-notification-position'),
 
     // Taskbar progress bar

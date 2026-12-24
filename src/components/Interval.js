@@ -6,7 +6,8 @@ import { escapeHtml } from '../utils/sanitize.js';
 import { openSoundPicker } from '../utils/SoundPicker.js';
 import { openSoundSettingsModal } from '../utils/SoundSettingsModal.js';
 import { contextMenu } from '../utils/contextMenu.js';
-import { STORAGE_KEYS, DEFAULT_SOUND, LIMITS } from '../utils/constants.js';
+import { STORAGE_KEYS, LIMITS } from '../utils/constants.js';
+import { loadJSON, isPlainObject } from '../utils/storage.js';
 import { SwipeToDelete } from '../utils/SwipeToDelete.js';
 import { intervalTimerManager } from '../modules/IntervalTimerManager.js';
 import { formatTime, attachTimeInputValidation } from '../utils/time.js';
@@ -31,19 +32,13 @@ export function Interval() {
     let draftLabel = '';
 
     function loadDraft() {
-        const saved = localStorage.getItem(STORAGE_KEYS.INTERVAL_DRAFT_STATE);
-        if (saved) {
-            try {
-                const state = JSON.parse(saved);
-                draftSteps = state.steps || [];
-                draftPickerHours = state.hours ?? 0;
-                draftPickerMinutes = state.minutes ?? 5;
-                draftPickerSeconds = state.seconds ?? 0;
-                draftLabel = state.label || '';
-            } catch (e) {
-                console.error('Failed to parse interval draft', e);
-            }
-        }
+        const state = loadJSON(STORAGE_KEYS.INTERVAL_DRAFT_STATE, null, isPlainObject);
+        if (!state) return;
+        draftSteps = Array.isArray(state.steps) ? state.steps.filter(isPlainObject) : [];
+        draftPickerHours = Number(state.hours ?? 0);
+        draftPickerMinutes = Number(state.minutes ?? 5);
+        draftPickerSeconds = Number(state.seconds ?? 0);
+        draftLabel = state.label || '';
     }
 
     function saveDraft() {
@@ -75,6 +70,7 @@ export function Interval() {
         }, { offset: Number.NEGATIVE_INFINITY }).element;
     }
 
+    // onReorder renders the steps in their array order
     function setupStepDragDelegation(parentEl, listSelector, getSteps, onReorder) {
         parentEl.addEventListener('dragstart', (e) => {
             const handle = e.target.closest('.interval-drag-handle');
@@ -89,7 +85,11 @@ export function Interval() {
         parentEl.addEventListener('dragend', (e) => {
             const item = e.target.closest('.interval-step-draggable');
             if (item) item.classList.remove('dragging');
-            draggedStepIdx = null;
+            // Still set when it wasn't dropped on the list: put the rows back where they were
+            if (draggedStepIdx !== null) {
+                draggedStepIdx = null;
+                onReorder();
+            }
         });
 
         parentEl.addEventListener('dragover', (e) => {
@@ -257,6 +257,7 @@ export function Interval() {
         const preset = presets.find(p => p.id === id);
         if (!preset) return;
         if (await confirmDelete(preset.label || 'Interval', 'Interval')) {
+            selectedPresets.delete(id);
             intervalTimerManager.deletePreset(id);
             render();
         }
@@ -1076,9 +1077,6 @@ export function Interval() {
             }
                     `;
     }
-
-    // Utilities
-
 
     function updateProgress(remaining, total) {
         const circle = container.querySelector('.progress-ring__circle');

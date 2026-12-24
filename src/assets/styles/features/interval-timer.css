@@ -1,44 +1,5 @@
 /* Interval Timers */
 
-/* === normal/interval toggle === */
-.timer-mode-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    margin-bottom: 15px;
-}
-
-.timer-mode-toggle .mode-btn {
-    background: none;
-    border: 1px solid var(--text-secondary);
-    color: var(--text-secondary);
-    padding: 6px 16px;
-    border-radius: 20px;
-    font-size: 13px;
-    cursor: pointer;
-}
-
-.timer-mode-toggle .mode-btn.active {
-    background: var(--accent-orange);
-    border-color: var(--accent-orange);
-    color: #000;
-    font-weight: 600;
-}
-
-.timer-mode-toggle .mode-btn:hover:not(.active) {
-    border-color: var(--accent-orange);
-    color: var(--accent-orange);
-}
-
-/* === draft steps list === */
-.interval-steps-list {
-    max-height: 320px;
-    overflow-y: auto;
-    margin: 0 0 15px;
-    padding: 0;
-}
-
 .interval-step-item {
     display: flex;
     align-items: center;
@@ -312,13 +273,6 @@
 .interval-upcoming .interval-step-item.next-step {
     opacity: 1;
     border-left: 3px solid var(--accent-orange);
-}
-
-/* presets in the intervals tab */
-.interval-preset-total {
-    font-size: 12px;
-    color: var(--text-secondary);
-    margin-top: 2px;
 }
 
 /* === Modal Inputs Override === */

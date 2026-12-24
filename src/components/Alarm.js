@@ -1,12 +1,11 @@
 import { alarmManager } from '../modules/AlarmManager.js';
 import { audioManager } from '../utils/AudioManager.js';
 import { showModal } from '../utils/modal.js';
-import { confirmDelete, showAlert } from '../utils/notification.js';
+import { confirmDelete } from '../utils/notification.js';
 import { escapeHtml } from '../utils/sanitize.js';
 import { openSoundPicker } from '../utils/SoundPicker.js';
 import { openSoundSettingsModal } from '../utils/SoundSettingsModal.js';
 import { contextMenu } from '../utils/contextMenu.js';
-import { STORAGE_KEYS, DEFAULT_SOUND } from '../utils/constants.js';
 import { SwipeToDelete } from '../utils/SwipeToDelete.js';
 
 export function Alarm() {
@@ -206,7 +205,7 @@ export function Alarm() {
   }
 
   function initDelegatedListeners() {
-    // Event Delegation no container principal
+    // Event delegation on the main container
     container.addEventListener('click', async (e) => {
       const target = e.target;
 
@@ -271,8 +270,8 @@ export function Alarm() {
         e.stopPropagation();
         const id = Number(target.dataset.id);
 
-        // Prevent a full re-render loop
-        ignoreNextUpdate = true;
+        // Skip the re-render so the switch can animate, unless there's a "Snoozing until" line to remove
+        ignoreNextUpdate = !(id in alarmManager.getSnoozedAlarms());
         alarmManager.toggleAlarm(id);
 
         // Granular UI update
@@ -340,14 +339,11 @@ export function Alarm() {
   async function confirmAndDelete(id, alarm) {
     const label = alarm && alarm.label ? alarm.label : (alarm ? alarm.time : 'Alarm');
     if (await confirmDelete(label, 'Alarm')) {
+      selectedAlarms.delete(id);
       alarmManager.deleteAlarm(id);
       render();
     }
   }
-
-
-
-
 
   function openAlarmModal(existingId = null) {
     let alarm = {
@@ -419,7 +415,13 @@ export function Alarm() {
       title: existingId ? 'Edit alarm' : 'New alarm',
       content: content,
       onSave: (ov) => {
-        const time = ov.querySelector('#modal-time').value;
+        const timeInput = ov.querySelector('#modal-time');
+        const time = timeInput.value;
+        // Empty while a part of it is cleared: such an alarm would never ring
+        if (!time) {
+          timeInput.focus();
+          return false;
+        }
         const label = ov.querySelector('#modal-label').value;
         const sound = ov.querySelector('#modal-sound-value').value;
         const snoozeEnabled = ov.querySelector('#modal-snooze').checked;

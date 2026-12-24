@@ -28,7 +28,6 @@
 }
 
 .header>.header-btn,
-.header>.edit-btn,
 .header>.timer-back-btn {
     grid-column: 1;
     grid-row: 1;
@@ -64,7 +63,6 @@
     }
 
     .header>.header-btn,
-    .header>.edit-btn,
     .header>.timer-back-btn {
         grid-column: 1;
     }
@@ -78,7 +76,6 @@
 
 /* Header actions: one text style (Edit, Sound, Shortcuts, Cancel, Back) and one icon style (+) */
 .header-btn,
-.edit-btn,
 .add-btn,
 .timer-back-btn {
     background: none;
@@ -98,8 +95,7 @@
 }
 
 /* Edit becomes "Delete (n)" with a selection: the danger color says what the click will do */
-.header-btn.danger,
-.edit-btn.danger {
+.header-btn.danger {
     color: var(--accent-red);
 }
 
@@ -140,7 +136,6 @@
 }
 
 .header-btn:hover,
-.edit-btn:hover,
 .add-btn:hover,
 .timer-back-btn:hover,
 .header-icon-btn:hover:not(:disabled),
@@ -148,13 +143,11 @@
     background-color: var(--accent-orange-dim);
 }
 
-.header-btn.danger:hover,
-.edit-btn.danger:hover {
+.header-btn.danger:hover {
     background-color: var(--accent-red-dim);
 }
 
 .header-btn:active,
-.edit-btn:active,
 .add-btn:active,
 .timer-back-btn:active,
 .header-icon-btn:active,

@@ -230,14 +230,6 @@ export class SwipeToDelete {
         }
     }
 
-    // close all open items (calls the re-render)
-    closeAll() {
-        if (!this.container) return;
-        this.container.querySelectorAll('.swipe-open').forEach(item => {
-            this._closeSwipe(item);
-        });
-    }
-
     // cleanup
 
     _cleanupListeners() {

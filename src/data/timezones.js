@@ -273,7 +273,7 @@ const DISPLAY_NAME = {
     'Europe/Kyiv': 'Kyiv',
 };
 
-// ─── Valid regions to include (skip Etc/*, SystemV/*, etc) ────
+// ─── Valid regions to include (skips Etc/*, Antarctica's research stations, etc) ────
 const VALID_REGIONS = new Set([
     'Africa', 'America', 'Asia', 'Atlantic', 'Australia',
     'Europe', 'Indian', 'Pacific', 'Arctic'
@@ -293,10 +293,7 @@ function generateTimezones() {
     return zones
         .filter(zone => {
             const region = zone.split('/')[0];
-            if (!VALID_REGIONS.has(region)) return false;
-            // Skip Antarctica (research stations)
-            if (region === 'Antarctica') return false;
-            return true;
+            return VALID_REGIONS.has(region);
         })
         .map(zone => {
             const parts = zone.split('/');
@@ -319,4 +316,10 @@ function generateTimezones() {
         .sort((a, b) => a.city.localeCompare(b.city));
 }
 
-export const timezones = generateTimezones();
+let timezones = null;
+
+// Built on first use: only the city picker needs it, so it shouldn't slow down every launch
+export function getTimezones() {
+    timezones ??= generateTimezones();
+    return timezones;
+}

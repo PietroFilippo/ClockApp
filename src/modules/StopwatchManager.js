@@ -18,7 +18,7 @@ class StopwatchManager {
             this.startTime = state.startTime || 0;
             this.elapsedSoFar = state.elapsedSoFar || 0;
             this.isRunning = state.isRunning || false;
-            this.laps = state.laps || [];
+            this.laps = Array.isArray(state.laps) ? state.laps : [];
             this.previousLapTime = state.previousLapTime || 0;
             this.speed = state.speed || 1.0;
         }

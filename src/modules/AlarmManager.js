@@ -1,6 +1,6 @@
 import { STORAGE_KEYS } from '../utils/constants.js';
 import { notificationService } from '../services/NotificationService.js';
-import { loadJSON, isPlainObject } from '../utils/storage.js';
+import { loadJSON, loadList, isPlainObject } from '../utils/storage.js';
 
 const MINUTE_MS = 60 * 1000;
 // Alarms and snoozes that came due while the PC was asleep (or the app was closed) still ring
@@ -12,7 +12,7 @@ const floorToMinute = (ms) => Math.floor(ms / MINUTE_MS) * MINUTE_MS;
 
 export class AlarmManager {
     constructor() {
-        this.alarms = loadJSON(STORAGE_KEYS.ALARMS, [], Array.isArray);
+        this.alarms = loadList(STORAGE_KEYS.ALARMS, alarm => alarm.id && typeof alarm.time === 'string');
         this.checkTimeout = null;
         // alarm id -> timestamp (ms) when the snooze ends
         this.snoozedAlarms = this.migrateSnoozes(loadJSON(STORAGE_KEYS.SNOOZED_ALARMS, {}, isPlainObject));

@@ -1,6 +1,6 @@
-import { timezones } from '../data/timezones.js';
+import { getTimezones } from '../data/timezones.js';
 import { showModal } from '../utils/modal.js';
-import { showConfirm, truncate, confirmDelete } from '../utils/notification.js';
+import { confirmDelete } from '../utils/notification.js';
 import { escapeHtml } from '../utils/sanitize.js';
 import { contextMenu } from '../utils/contextMenu.js';
 import { STORAGE_KEYS } from '../utils/constants.js';
@@ -12,9 +12,9 @@ export function WorldClock() {
     container.className = 'view-container world-clock-view';
 
     // State
-    let clocks = loadJSON(STORAGE_KEYS.WORLD_CLOCKS, null, Array.isArray) || [
+    let clocks = (loadJSON(STORAGE_KEYS.WORLD_CLOCKS, null, Array.isArray) || [
         { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, label: 'Local Time' }
-    ];
+    ]).filter(clock => clock?.timezone);
     let isEditing = false;
     let draggedItemIndex = null;
     let selectedClocks = new Set();
@@ -143,50 +143,37 @@ export function WorldClock() {
         }
     }
 
+    function formatClockTime(timezone) {
+        try {
+            return new Date().toLocaleTimeString('en-US', {
+                timeZone: timezone,
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: false
+            });
+        } catch (e) {
+            return '--:--'; // Time zone unknown to this system
+        }
+    }
+
+    // "GMT+5:30", "GMT-3" or "GMT"
     function getGMTOffset(timezone) {
         try {
-            const now = new Date();
-            const str = now.toLocaleTimeString('en-US', { timeZone: timezone, timeZoneName: 'shortOffset', hour12: false });
-            const parts = str.split(' ');
-            return parts[parts.length - 1] || '';
+            const str = new Date().toLocaleTimeString('en-US', { timeZone: timezone, timeZoneName: 'shortOffset', hour12: false });
+            return str.split(' ').pop();
         } catch (e) {
             return '';
         }
     }
 
-    function getGMTOffsetMinutes(timezone) {
-        try {
-            const now = new Date();
-            const str = now.toLocaleTimeString('en-US', { timeZone: timezone, timeZoneName: 'shortOffset', hour12: false });
-            const parts = str.split(' ');
-            const offset = parts[parts.length - 1] || 'GMT';
-            // Parse "GMT+5:30" or "GMT-3" or "GMT"
-            if (offset === 'GMT') return 0;
-            const match = offset.match(/GMT([+-])(\d+)(?::(\d+))?/);
-            if (!match) return 0;
-            const sign = match[1] === '+' ? 1 : -1;
-            const hours = parseInt(match[2]) || 0;
-            const minutes = parseInt(match[3]) || 0;
-            return sign * (hours * 60 + minutes);
-        } catch (e) {
-            return 0;
-        }
+    function parseOffsetMinutes(offset) {
+        const match = offset.match(/GMT([+-])(\d+)(?::(\d+))?/);
+        if (!match) return 0;
+        const minutes = Number(match[2]) * 60 + Number(match[3] || 0);
+        return match[1] === '+' ? minutes : -minutes;
     }
 
     function createClockHTML(clock, index) {
-        const now = new Date();
-        let timeString = '--:--';
-        let offsetString = '';
-        try {
-            timeString = now.toLocaleTimeString('en-US', {
-                timeZone: clock.timezone,
-                hour: '2-digit',
-                minute: '2-digit',
-                hour12: false
-            });
-            offsetString = getGMTOffset(clock.timezone);
-        } catch (e) { }
-
         return `
       <div class="clock-card swipe-container ${selectedClocks.has(index) ? 'selected' : ''}" data-index="${index}" draggable="${isEditing}">
         <div class="swipe-content">
@@ -194,9 +181,9 @@ export function WorldClock() {
           <div class="clock-card-inner">
               <div class="clock-info">
               <span class="clock-label">${escapeHtml(clock.label)}</span>
-              <span class="clock-timezone">${clock.country || clock.timezone} <span style="opacity: 0.6; font-size: 0.9em; margin-left: 5px;">${offsetString}</span></span>
+              <span class="clock-timezone">${escapeHtml(clock.country || clock.timezone)} <span style="opacity: 0.6; font-size: 0.9em; margin-left: 5px;">${getGMTOffset(clock.timezone)}</span></span>
               </div>
-              <div class="clock-time">${timeString}</div>
+              <div class="clock-time">${formatClockTime(clock.timezone)}</div>
           </div>
           ${isEditing ? `<input type="checkbox" class="select-checkbox" data-index="${index}" ${selectedClocks.has(index) ? 'checked' : ''} style="margin-left:12px;">` : ''}
           ${isEditing ? `<div class="drag-handle" draggable="true">≡</div>` : ''}
@@ -254,17 +241,7 @@ export function WorldClock() {
                 } else {
                     selectedClocks.delete(index);
                 }
-                // Update the edit button text
-                const editBtn = container.querySelector('#edit-clock-btn');
-                if (editBtn) {
-                    if (selectedClocks.size > 0) {
-                        editBtn.textContent = `Delete (${selectedClocks.size})`;
-                        editBtn.style.color = 'var(--accent-red)';
-                    } else {
-                        editBtn.textContent = 'Done';
-                        editBtn.style.color = '';
-                    }
-                }
+                updateHeaderState();
                 const card = target.closest('.clock-card');
                 if (card) card.classList.toggle('selected', target.checked);
                 return;
@@ -326,6 +303,8 @@ export function WorldClock() {
             if (card) {
                 card.classList.remove('dragging');
                 draggedItemIndex = null;
+                // Dropped outside the list: put the cards back in their saved order (no-op after a real drop)
+                updateClockList();
             }
         });
 
@@ -397,18 +376,9 @@ export function WorldClock() {
         // Pause updates during drag to avoid visual glitches
         if (draggedItemIndex !== null) return;
 
-        const timeElements = container.querySelectorAll('.clock-time');
-        timeElements.forEach((el, index) => {
-            const clock = clocks[index];
-            const now = new Date();
-            try {
-                el.textContent = now.toLocaleTimeString('en-US', {
-                    timeZone: clock.timezone,
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: false
-                });
-            } catch (e) { }
+        container.querySelectorAll('.clock-time').forEach((el, index) => {
+            const time = formatClockTime(clocks[index].timezone);
+            if (el.textContent !== time) el.textContent = time;
         });
     }
 
@@ -425,7 +395,14 @@ export function WorldClock() {
         const continents = ['All', 'Africa', 'Americas', 'Asia', 'Europe', 'Oceania'];
         const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
-        showModal({
+        // Working out an offset is slow, and there are 400+ of them: do it once per opening
+        // instead of again for every keystroke and sort comparison
+        const cities = getTimezones().map(tz => {
+            const offset = getGMTOffset(tz.zone);
+            return { ...tz, offset, offsetMinutes: parseOffsetMinutes(offset) };
+        });
+
+        const overlay = showModal({
             title: 'Choose Cities',
             content: `
                 <input type="text" id="city-search" class="modal-input" placeholder="Search city or country..." style="width: 100%; margin-bottom: 12px;">
@@ -462,14 +439,7 @@ export function WorldClock() {
             }
         });
 
-        const overlay = document.querySelector('.modal-overlay');
-        if (!overlay) return;
-
         const saveBtn = overlay.querySelector('.save');
-        if (saveBtn) {
-            saveBtn.textContent = 'Add Selected (0)';
-            saveBtn.disabled = true;
-        }
 
         const searchInput = overlay.querySelector('#city-search');
         const cityListEl = overlay.querySelector('#city-list');
@@ -489,80 +459,37 @@ export function WorldClock() {
         }
 
         function updateSaveButton() {
-            if (saveBtn) {
-                const count = selectedCitiesMap.size;
-                saveBtn.textContent = `Add Selected (${count})`;
-                saveBtn.disabled = count === 0;
-            }
+            const count = selectedCitiesMap.size;
+            saveBtn.textContent = `Add Selected (${count})`;
+            saveBtn.disabled = count === 0;
         }
+
+        const compareCities = {
+            'az': (a, b) => a.city.localeCompare(b.city),
+            'za': (a, b) => b.city.localeCompare(a.city),
+            'gmt+': (a, b) => a.offsetMinutes - b.offsetMinutes,
+            'gmt-': (a, b) => b.offsetMinutes - a.offsetMinutes
+        };
+        const initialOf = (tz) => tz.city.charAt(0).toUpperCase();
 
         function applyFilters() {
-            let filtered = [...timezones];
+            const term = searchTerm.toLowerCase();
+            const matching = cities.filter(tz =>
+                (activeContinent === 'All' || tz.continent === activeContinent) &&
+                (tz.city.toLowerCase().includes(term) || tz.country.toLowerCase().includes(term))
+            );
 
-            // Text search
-            if (searchTerm) {
-                const term = searchTerm.toLowerCase();
-                filtered = filtered.filter(tz =>
-                    tz.city.toLowerCase().includes(term) ||
-                    tz.country.toLowerCase().includes(term)
-                );
-            }
-
-            // Continent filter
-            if (activeContinent !== 'All') {
-                filtered = filtered.filter(tz => tz.continent === activeContinent);
-            }
-
-            // Letter filter (multi-select)
-            if (activeLetters.size > 0) {
-                filtered = filtered.filter(tz => activeLetters.has(tz.city.charAt(0).toUpperCase()));
-            }
-
-            // Sort
-            switch (activeSort) {
-                case 'az':
-                    filtered.sort((a, b) => a.city.localeCompare(b.city));
-                    break;
-                case 'za':
-                    filtered.sort((a, b) => b.city.localeCompare(a.city));
-                    break;
-                case 'gmt+':
-                    filtered.sort((a, b) => getGMTOffsetMinutes(a.zone) - getGMTOffsetMinutes(b.zone));
-                    break;
-                case 'gmt-':
-                    filtered.sort((a, b) => getGMTOffsetMinutes(b.zone) - getGMTOffsetMinutes(a.zone));
-                    break;
-            }
-
-            // Update the available letters
-            updateLetterAvailability(filtered);
-            updateClearButton();
-
-            cityListEl.innerHTML = renderCityList(filtered);
-            attachCityListeners(overlay);
-        }
-
-        function updateLetterAvailability(currentList) {
-            // Show availability based only on text search + continent (not the letter filter)
-            let baseFiltered = [...timezones];
-            if (searchTerm) {
-                const term = searchTerm.toLowerCase();
-                baseFiltered = baseFiltered.filter(tz =>
-                    tz.city.toLowerCase().includes(term) ||
-                    tz.country.toLowerCase().includes(term)
-                );
-            }
-            if (activeContinent !== 'All') {
-                baseFiltered = baseFiltered.filter(tz => tz.continent === activeContinent);
-            }
-
-            const availableLetters = new Set(baseFiltered.map(tz => tz.city.charAt(0).toUpperCase()));
+            // Letters are offered based on the search and continent only, not on the letters already picked
+            const availableLetters = new Set(matching.map(initialOf));
             letterIndexContainer.querySelectorAll('.letter-btn').forEach(btn => {
                 const letter = btn.dataset.letter;
-                const hasEntries = availableLetters.has(letter);
-                btn.classList.toggle('disabled', !hasEntries);
+                btn.classList.toggle('disabled', !availableLetters.has(letter));
                 btn.classList.toggle('active', activeLetters.has(letter));
             });
+            updateClearButton();
+
+            const shown = activeLetters.size > 0 ? matching.filter(tz => activeLetters.has(initialOf(tz))) : matching;
+            cityListEl.innerHTML = renderCityList(shown.sort(compareCities[activeSort]));
         }
 
         // Search input
@@ -616,7 +543,6 @@ export function WorldClock() {
         function renderCityList(list) {
             if (list.length === 0) return '<div style="text-align:center; padding: 20px; color: #8e8e93;">No results</div>';
             return list.map(tz => {
-                const offset = getGMTOffset(tz.zone);
                 const isSelected = selectedCitiesMap.has(tz.zone);
                 const isAlreadyAdded = clocks.some(c => c.timezone === tz.zone);
 
@@ -632,36 +558,30 @@ export function WorldClock() {
                 </div>
                 <span class="city-meta">
                     ${escapeHtml(tz.country)} 
-                    <span class="city-offset">${offset}</span>
+                    <span class="city-offset">${tz.offset}</span>
                 </span>
             </button>
           `}).join('');
         }
 
-        function attachCityListeners(overlay) {
-            const btns = overlay.querySelectorAll('.city-item-btn:not(:disabled)');
-            btns.forEach(btn => {
-                btn.onclick = () => {
-                    const zone = btn.dataset.zone;
-                    const city = btn.dataset.city;
-                    const country = btn.dataset.country;
-                    const checkbox = btn.querySelector('.city-select-checkbox');
+        cityListEl.onclick = (e) => {
+            const btn = e.target.closest('.city-item-btn:not(:disabled)');
+            if (!btn) return;
 
-                    if (selectedCitiesMap.has(zone)) {
-                        selectedCitiesMap.delete(zone);
-                        btn.classList.remove('selected');
-                        if (checkbox) checkbox.checked = false;
-                    } else {
-                        selectedCitiesMap.set(zone, { timezone: zone, label: city, country: country });
-                        btn.classList.add('selected');
-                        if (checkbox) checkbox.checked = true;
-                    }
-                    updateSaveButton();
-                };
-            });
-        }
+            const { zone, city, country } = btn.dataset;
+            const isSelected = !selectedCitiesMap.has(zone);
+            if (isSelected) {
+                selectedCitiesMap.set(zone, { timezone: zone, label: city, country });
+            } else {
+                selectedCitiesMap.delete(zone);
+            }
+            btn.classList.toggle('selected', isSelected);
+            btn.querySelector('.city-select-checkbox').checked = isSelected;
+            updateSaveButton();
+        };
 
         // Initial render
+        updateSaveButton();
         applyFilters();
     }
 

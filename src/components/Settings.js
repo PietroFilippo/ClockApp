@@ -6,21 +6,8 @@ export function Settings() {
     const container = document.createElement('div');
     container.className = 'view-container';
 
-    // Default state
-    let settings = {
-        preventSuspend: false,
-        autoLaunch: true,
-        notificationType: 'app',
-        minimizeToTray: true,
-        notificationPosition: 'bottom-right',
-        notificationDuration: 30,
-        stealFocus: true,
-        globalShortcuts: false,
-        alarmAutoActionDuration: 0,
-        timerAutoActionDuration: 0,
-        timerTimeoutAction: 'stop',
-        alarmTimeoutAction: 'stop'
-    };
+    // Loaded from the main process, which also fills in the defaults (DEFAULT_SETTINGS in electron/main.js)
+    let settings = null;
 
     function render() {
         const isElectron = !!window.electronAPI;
@@ -117,7 +104,7 @@ export function Settings() {
         }
 
         content += `
-                <div class="settings-version">Clock App v3.4.0</div>
+                <div class="settings-version">Clock App v${__APP_VERSION__}</div>
             </div>
         `;
 
@@ -342,9 +329,7 @@ export function Settings() {
 
     async function loadSettings() {
         if (window.electronAPI) {
-            const loaded = await window.electronAPI.getSettings();
-            settings = { ...settings, ...loaded };
-
+            settings = await window.electronAPI.getSettings();
             render();
         }
     }
@@ -356,7 +341,9 @@ export function Settings() {
     }
 
     // Show or clear the "in use by another app" warning once Windows answers
-    const onShortcutsUpdated = () => render();
+    const onShortcutsUpdated = () => {
+        if (settings) render();
+    };
     document.addEventListener('shortcuts-updated', onShortcutsUpdated);
 
     return {

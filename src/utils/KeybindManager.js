@@ -9,6 +9,7 @@
  */
 
 import { STORAGE_KEYS } from './constants.js';
+import { escapeHtml } from './sanitize.js';
 import { DEFAULT_KEYBINDS, getKeybinds, getUnavailableShortcuts, suspendShortcuts, eventToAccelerator } from './shortcuts.js';
 
 // What each shortcut does, in the user's words
@@ -38,14 +39,6 @@ export class KeybindManager {
     }
 
     // --- Public API ---
-
-    getKeybinds() {
-        return this.keybinds;
-    }
-
-    isRecording() {
-        return this.isListeningForKey;
-    }
 
     startRecording(action) {
         this.isListeningForKey = action;
@@ -84,7 +77,7 @@ export class KeybindManager {
                                 <div class="keybind-warning" data-action="${action}" style="display: ${this._isUnavailable(action) ? 'block' : 'none'};">In use by another app</div>
                             </div>
                             <button class="record-btn ${this.isListeningForKey === action ? 'recording' : ''}" data-action="${action}" aria-label="Change shortcut for ${ACTION_LABELS[action] || action}">
-                                ${this.isListeningForKey === action ? 'Press keys…' : (currentKey || 'None')}
+                                ${this.isListeningForKey === action ? 'Press keys…' : escapeHtml(currentKey || 'None')}
                             </button>
                         </div>
                     `).join('')}

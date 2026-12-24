@@ -1,5 +1,6 @@
 import { notificationService } from '../services/NotificationService.js';
 import { STORAGE_KEYS, LIMITS } from '../utils/constants.js';
+import { loadList } from '../utils/storage.js';
 
 // Ticks are frequent so a timer finishes on time; the UI is only notified when a displayed second changes
 const TICK_MS = 250;
@@ -45,39 +46,23 @@ class TimerManager {
 
     // State Persistence
     loadState() {
-        const saved = localStorage.getItem(STORAGE_KEYS.TIMER_STATES);
-        if (saved) {
-            try {
-                const timersArray = JSON.parse(saved);
-                if (!Array.isArray(timersArray)) throw new Error('Saved timers are not an array');
-                const now = Date.now();
-                this.timers.clear();
+        const now = Date.now();
 
-                for (const state of timersArray) {
-                    if (state.isRunning && !state.isPaused) {
-                        // Saves from older versions only have the remaining seconds at lastSaved
-                        if (!Number.isFinite(state.endsAt)) {
-                            state.endsAt = (state.lastSaved || now) + state.remainingSeconds * 1000;
-                        }
-                        delete state.lastSaved;
-                        this._syncRemaining(state, now);
+        const isUsable = (state) => state.id && state.totalSeconds > 0 && Number.isFinite(state.remainingSeconds);
+        for (const state of loadList(STORAGE_KEYS.TIMER_STATES, isUsable)) {
+            this.timers.set(state.id, state);
+            if (!state.isRunning || state.isPaused) continue;
 
-                        if (now >= state.endsAt) {
-                            // Finished while the app was closed: ring after initialization
-                            const id = state.id;
-                            this.timers.set(id, state);
-                            setTimeout(() => this.finish(id), 100);
-                            continue;
-                        }
-                    }
-                    this.timers.set(state.id, state);
-                }
-                return;
-            } catch (e) {
-                console.error('Failed to load multi-timer state', e);
+            // Saves from older versions only have the remaining seconds at lastSaved
+            if (!Number.isFinite(state.endsAt)) {
+                state.endsAt = (state.lastSaved || now) + state.remainingSeconds * 1000;
             }
-        }
+            delete state.lastSaved;
+            this._syncRemaining(state, now);
 
+            // Finished while the app was closed: ring after initialization
+            if (now >= state.endsAt) setTimeout(() => this.finish(state.id), 100);
+        }
     }
 
     saveState() {
@@ -86,13 +71,7 @@ class TimerManager {
 
     // Recents
     loadRecents() {
-        try {
-            const saved = localStorage.getItem(STORAGE_KEYS.TIMER_RECENTS);
-            return saved ? JSON.parse(saved) : [];
-        } catch (e) {
-            console.error('Failed to load recent timers', e);
-            return [];
-        }
+        return loadList(STORAGE_KEYS.TIMER_RECENTS);
     }
 
     saveRecents(recents) {
@@ -105,7 +84,7 @@ class TimerManager {
     }
 
     addRecentTimer(historyItem) {
-        let recents = this.loadRecents();
+        const recents = this.loadRecents();
 
         const existingIndex = recents.findIndex(r =>
             r.hours === historyItem.hours &&
@@ -121,11 +100,7 @@ class TimerManager {
 
         recents.unshift({ ...historyItem, id: Date.now().toString(), timestamp: Date.now() });
 
-        if (recents.length > 20) {
-            recents = recents.slice(0, 20);
-        }
-
-        this.saveRecents(recents);
+        this.saveRecents(recents.slice(0, LIMITS.MAX_TIMER_RECENTS));
     }
 
     updateRecentTimer(id, updates) {
@@ -145,13 +120,7 @@ class TimerManager {
 
     // Saved Timers
     loadSaved() {
-        try {
-            const saved = localStorage.getItem(STORAGE_KEYS.TIMER_SAVED);
-            return saved ? JSON.parse(saved) : [];
-        } catch (e) {
-            console.error('Failed to load saved timers', e);
-            return [];
-        }
+        return loadList(STORAGE_KEYS.TIMER_SAVED);
     }
 
     saveSaved(saved) {
@@ -436,7 +405,6 @@ class TimerManager {
     getActiveTimerCount() {
         return this.timers.size;
     }
-
 
     // Events
     notify(eventName = 'timer-updated', detail = {}) {

@@ -1,5 +1,6 @@
 import { audioManager } from '../utils/AudioManager.js';
 import { STORAGE_KEYS, LIMITS } from '../utils/constants.js';
+import { loadJSON, loadList, isPlainObject } from '../utils/storage.js';
 import { notificationService } from '../services/NotificationService.js';
 
 export const INTERVAL_ALERT_ID = 'interval';
@@ -37,11 +38,6 @@ class IntervalTimerManager {
             }
         });
 
-        // Listener for stop requests
-        document.addEventListener('interval-timer-stop-requested', () => {
-            this.cancel();
-        });
-
         // Restart button of the "Interval Finished" popup
         document.addEventListener('interval-restart-requested', () => {
             this.restartFromAlert();
@@ -51,34 +47,28 @@ class IntervalTimerManager {
     // State persistence (running state)
 
     loadState() {
-        try {
-            const saved = localStorage.getItem(STORAGE_KEYS.INTERVAL_TIMER_STATE);
-            if (!saved) return;
-            const state = JSON.parse(saved);
+        const state = loadJSON(STORAGE_KEYS.INTERVAL_TIMER_STATE, null, isPlainObject);
+        if (!state) return;
 
-            this.steps = Array.isArray(state.steps) ? state.steps : [];
-            this.currentStepIndex = state.currentStepIndex || 0;
-            this.totalSecondsCurrentStep = state.totalSecondsCurrentStep || 0;
-            this.soundId = state.soundId || 'default';
-            this.presetLabel = state.presetLabel || '';
-            this.activePresetId = state.activePresetId || null;
-            this.isPaused = state.isPaused || false;
-            this.isRunning = (state.isRunning || false) && this.steps.length > 0;
+        this.steps = Array.isArray(state.steps) ? state.steps.filter(isPlainObject) : [];
+        this.currentStepIndex = state.currentStepIndex || 0;
+        this.totalSecondsCurrentStep = state.totalSecondsCurrentStep || 0;
+        this.soundId = state.soundId || 'default';
+        this.presetLabel = state.presetLabel || '';
+        this.activePresetId = state.activePresetId || null;
+        this.isRunning = !!state.isRunning && this.currentStepIndex < this.steps.length;
+        this.isPaused = this.isRunning && !!state.isPaused;
+        if (!this.isRunning) return;
 
-            if (this.isRunning) {
-                this.remainingSeconds = state.remainingSeconds || 0;
-                if (this.isPaused) {
-                    this.pausedRemainingMs = state.pausedRemainingMs ?? this.remainingSeconds * 1000;
-                } else {
-                    // Saves from older versions only have the remaining seconds at lastSaved.
-                    // Steps that ended while the app was closed are caught up on the first tick
-                    this.stepEndsAt = Number.isFinite(state.stepEndsAt)
-                        ? state.stepEndsAt
-                        : (state.lastSaved || Date.now()) + this.remainingSeconds * 1000;
-                }
-            }
-        } catch (e) {
-            console.error('Failed to load interval timer state', e);
+        this.remainingSeconds = state.remainingSeconds || 0;
+        if (this.isPaused) {
+            this.pausedRemainingMs = state.pausedRemainingMs ?? this.remainingSeconds * 1000;
+        } else {
+            // Saves from older versions only have the remaining seconds at lastSaved.
+            // Steps that ended while the app was closed are caught up on the first tick
+            this.stepEndsAt = Number.isFinite(state.stepEndsAt)
+                ? state.stepEndsAt
+                : (state.lastSaved || Date.now()) + this.remainingSeconds * 1000;
         }
     }
 
@@ -101,13 +91,7 @@ class IntervalTimerManager {
 
     // Presets CRUD
     loadPresets() {
-        try {
-            const saved = localStorage.getItem(STORAGE_KEYS.INTERVAL_TIMERS);
-            return saved ? JSON.parse(saved) : [];
-        } catch (e) {
-            console.error('Failed to load interval presets', e);
-            return [];
-        }
+        return loadList(STORAGE_KEYS.INTERVAL_TIMERS, preset => Array.isArray(preset.steps));
     }
 
     savePresets(presets) {

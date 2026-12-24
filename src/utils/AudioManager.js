@@ -1,6 +1,6 @@
 import { showAlert } from './notification.js';
 import { STORAGE_KEYS, LIMITS } from './constants.js';
-import { loadJSON } from './storage.js';
+import { loadList } from './storage.js';
 
 class AudioManager {
     constructor() {
@@ -20,7 +20,7 @@ class AudioManager {
             { id: 'sci-fi-confirmation', name: 'Sci-Fi Confirmation', data: 'sounds/sci-fi-confirmation.wav' }
         ];
 
-        this.customSounds = loadJSON(STORAGE_KEYS.CUSTOM_SOUNDS, [], Array.isArray);
+        this.customSounds = loadList(STORAGE_KEYS.CUSTOM_SOUNDS, sound => sound.id && sound.data);
         const storedVolume = parseFloat(localStorage.getItem(STORAGE_KEYS.ALARM_VOLUME));
         this.volume = Number.isFinite(storedVolume) ? Math.max(0, Math.min(1, storedVolume)) : 1.0;
 
@@ -84,12 +84,22 @@ class AudioManager {
         return sound.data;
     }
 
-    playAlarm(soundId, loop = true) {
-        const src = this.getSoundSrc(soundId);
-        this.mainAudio.src = src;
-        this.mainAudio.loop = loop;
-        this.mainAudio.currentTime = 0;
-        return this.mainAudio.play().catch(e => console.error("Audio play failed", e));
+    playAlarm(soundId) {
+        return this._play(this.mainAudio, this.getSoundSrc(soundId), true);
+    }
+
+    async _play(audio, src, loop = false) {
+        audio.src = src;
+        audio.loop = loop;
+        try {
+            await audio.play();
+        } catch (e) {
+            if (e.name === 'AbortError') return; // Stopped or replaced while it was still loading
+            console.error('Audio play failed', e);
+            // e.g. a custom sound whose file was deleted: a silent alarm is worse than the wrong sound
+            const fallback = this.builtInSounds[0].data;
+            if (src !== fallback) await this._play(audio, fallback, loop);
+        }
     }
 
     stopAlarm() {
@@ -99,9 +109,7 @@ class AudioManager {
 
     // One-shot chime for interval steps
     playChime(soundId) {
-        this.chimeAudio.src = this.getSoundSrc(soundId);
-        this.chimeAudio.currentTime = 0;
-        return this.chimeAudio.play().catch(e => console.error("Chime play failed", e));
+        return this._play(this.chimeAudio, this.getSoundSrc(soundId));
     }
 
     stopChime() {
@@ -183,7 +191,6 @@ class AudioManager {
 
     saveCustomSounds() {
         localStorage.setItem(STORAGE_KEYS.CUSTOM_SOUNDS, JSON.stringify(this.customSounds));
-        document.dispatchEvent(new CustomEvent('sounds-updated'));
     }
 }
 

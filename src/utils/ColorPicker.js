@@ -1,3 +1,5 @@
+import { LIMITS } from './constants.js';
+
 export class ColorPicker {
     constructor(container, options = {}) {
         this.container = container;
@@ -8,7 +10,7 @@ export class ColorPicker {
         this.targetLabel = options.targetLabel || 'Color';
         this.customColors = options.customColors || [];
         this.onCustomColorsChange = options.onCustomColorsChange || (() => { });
-        this.maxCustomColors = options.maxCustomColors || 14;
+        this.maxCustomColors = LIMITS.MAX_CUSTOM_COLORS;
         this.isDeletingCustom = false;
 
         this.isDraggingSpectrum = false;
@@ -218,7 +220,7 @@ export class ColorPicker {
 
         // Actions
         this.element.querySelector('#save-color').onclick = () => {
-            this.onSave(this.hexInput.value);
+            this.onSave(this.getColor());
             this.destroy();
         };
         this.element.querySelector('#cancel-color').onclick = () => {
@@ -282,7 +284,7 @@ export class ColorPicker {
         if (this.customColors.length >= this.maxCustomColors) {
             return;
         }
-        const color = this.hexInput.value;
+        const color = this.getColor();
         if (!this.customColors.includes(color)) {
             this.customColors.push(color);
             this.onCustomColorsChange(this.customColors);
@@ -346,6 +348,12 @@ export class ColorPicker {
 
         const brightnessY = (1 - this.currentLight / 100) * this.brightnessSlider.height;
         this.brightnessCursor.style.top = `${brightnessY}px`;
+    }
+
+    // The chosen color. The hex field can't be used for this: it may hold a half-typed value
+    getColor() {
+        const { r, g, b } = this.hslToRgb(this.currentHue, this.currentSat, this.currentLight);
+        return this.rgbToHex(r, g, b);
     }
 
     updateFromRGB(r, g, b) {

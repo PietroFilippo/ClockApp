@@ -208,6 +208,11 @@ function createWindow() {
         mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
     }
 
+    // The page runs unthrottled in the background, so tell it when drawing animations is pointless
+    ['show', 'hide', 'minimize', 'restore'].forEach(change => mainWindow.on(change, () => {
+        sendToMainWindow('window-visibility', mainWindow.isVisible() && !mainWindow.isMinimized());
+    }));
+
     mainWindow.on('close', (event) => {
         // Save window state before closing/hiding
         saveWindowState();

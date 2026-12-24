@@ -6,16 +6,13 @@ export class AnalogStopwatch {
     constructor(canvas) {
         this.canvas = canvas;
         this.ctx = canvas.getContext('2d');
+        // Ticks and numbers never change, so they're drawn once and copied into each frame
+        this.face = document.createElement('canvas');
 
         // The dial is drawn in a fixed 300px space; the bitmap follows the canvas's CSS width
         // (set in stopwatch-analog.css) so small windows get a smaller, still crisp dial
         this.cssSize = 300;
         this.lastElapsedMs = 0;
-        this.resize();
-        this.resizeObserver = new ResizeObserver(() => {
-            if (this.resize()) this.draw(this.lastElapsedMs);
-        });
-        this.resizeObserver.observe(canvas);
 
         // Center and radius
         this.cx = this.cssSize / 2;
@@ -31,8 +28,13 @@ export class AnalogStopwatch {
         this.handColor = '#ff9f0a';
         this.tickColor = '#d1d1d6';
         this.numberColor = '#d1d1d6';
-        this.bgColor = '#000000';
         this.subHandColor = '#ffffff';
+
+        this.resize();
+        this.resizeObserver = new ResizeObserver(() => {
+            if (this.resize()) this.draw(this.lastElapsedMs);
+        });
+        this.resizeObserver.observe(canvas);
     }
 
     // Match the bitmap to the rendered size; returns true when it changed
@@ -41,10 +43,16 @@ export class AnalogStopwatch {
         const rendered = this.canvas.clientWidth || this.cssSize;
         const pixels = Math.round(rendered * dpr);
         if (pixels === this.canvas.width && pixels === this.canvas.height) return false;
-        this.canvas.width = pixels;
-        this.canvas.height = pixels;
-        // Scaling once here keeps every drawing routine in the 300px space
-        this.ctx.setTransform(pixels / this.cssSize, 0, 0, pixels / this.cssSize, 0, 0);
+        const faceCtx = this.face.getContext('2d');
+        for (const ctx of [this.ctx, faceCtx]) {
+            ctx.canvas.width = pixels;
+            ctx.canvas.height = pixels;
+            // Scaling once here keeps every drawing routine in the 300px space
+            ctx.setTransform(pixels / this.cssSize, 0, 0, pixels / this.cssSize, 0, 0);
+            ctx.lineCap = 'round';
+        }
+        this.drawOuterDial(faceCtx);
+        this.drawSubDial(faceCtx);
         return true;
     }
 
@@ -55,14 +63,13 @@ export class AnalogStopwatch {
         const size = this.cssSize;
 
         ctx.clearRect(0, 0, size, size);
+        ctx.drawImage(this.face, 0, 0, size, size);
 
-        this.drawOuterDial();
-        this.drawSubDial(elapsedMs);
+        this.drawMinutesHand(elapsedMs);
         this.drawSecondsHand(elapsedMs);
     }
 
-    drawOuterDial() {
-        const ctx = this.ctx;
+    drawOuterDial(ctx) {
         const cx = this.cx;
         const cy = this.cy;
         const r = this.outerRadius;
@@ -71,7 +78,6 @@ export class AnalogStopwatch {
         for (let i = 0; i < 60; i++) {
             const angle = (i / 60) * Math.PI * 2 - Math.PI / 2;
             const isMajor = i % 5 === 0;
-            const isHalf = i % 5 !== 0 && i % 1 === 0;
 
             const outerLen = r;
             const innerLen = isMajor ? r - 16 : r - 8;
@@ -107,8 +113,7 @@ export class AnalogStopwatch {
         }
     }
 
-    drawSubDial(elapsedMs) {
-        const ctx = this.ctx;
+    drawSubDial(ctx) {
         const cx = this.subCx;
         const cy = this.subCy;
         const r = this.subRadius;
@@ -156,11 +161,17 @@ export class AnalogStopwatch {
             const y = cy + Math.sin(angle) * textR;
             ctx.fillText(num.toString(), x, y);
         }
+    }
 
-        // Minute hand (30-minute cycle)
+    // Hand of the inner dial (30-minute cycle)
+    drawMinutesHand(elapsedMs) {
+        const ctx = this.ctx;
+        const cx = this.subCx;
+        const cy = this.subCy;
+
         const totalMinutes = elapsedMs / 60000;
         const minuteAngle = (totalMinutes % 30) / 30 * Math.PI * 2 - Math.PI / 2;
-        const handLen = r - 10;
+        const handLen = this.subRadius - 10;
 
         ctx.beginPath();
         ctx.moveTo(cx, cy);
@@ -170,7 +181,6 @@ export class AnalogStopwatch {
         );
         ctx.strokeStyle = this.subHandColor;
         ctx.lineWidth = 1.5;
-        ctx.lineCap = 'round';
         ctx.stroke();
 
         // Center
@@ -186,7 +196,7 @@ export class AnalogStopwatch {
         const cy = this.cy;
         const r = this.outerRadius;
 
-        // Second hand 
+        // Second hand
         const totalSeconds = elapsedMs / 1000;
         const secondAngle = (totalSeconds % 60) / 60 * Math.PI * 2 - Math.PI / 2;
         const handLen = r - 35;
@@ -201,7 +211,6 @@ export class AnalogStopwatch {
         );
         ctx.strokeStyle = this.handColor;
         ctx.lineWidth = 2;
-        ctx.lineCap = 'round';
         ctx.stroke();
 
         // Main hand
@@ -213,7 +222,6 @@ export class AnalogStopwatch {
         );
         ctx.strokeStyle = this.handColor;
         ctx.lineWidth = 2;
-        ctx.lineCap = 'round';
         ctx.stroke();
 
         ctx.beginPath();
@@ -232,5 +240,6 @@ export class AnalogStopwatch {
         this.resizeObserver = null;
         this.ctx = null;
         this.canvas = null;
+        this.face = null;
     }
 }

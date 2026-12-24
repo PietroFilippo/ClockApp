@@ -278,12 +278,6 @@
     margin-left: 4px;
 }
 
-.city-added-tag {
-    margin-left: 5px;
-    font-size: 0.8em;
-    opacity: 0.6;
-}
-
 .city-item-btn:disabled {
     opacity: 0.5;
     cursor: default;
