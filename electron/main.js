@@ -1,9 +1,9 @@
 import { app, BrowserWindow, ipcMain, Tray, Menu, powerSaveBlocker, screen, globalShortcut, shell, crashReporter, session } from 'electron';
-import pkg from 'electron-updater';
-const { autoUpdater } = pkg;
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { initUpdater, scheduleUpdateCheck, downloadUpdate } from './updater.js';
+import { applyLoginItem, syncLoginItem } from './loginItem.js';
 
 // Global error handlers — prevent silent crashes
 process.on('uncaughtException', (error) => {
@@ -41,6 +41,10 @@ const DEFAULT_SETTINGS = {
     minimizeToTray: true,
     stealFocus: true,
     notificationDuration: 30, // seconds, 0 for never
+    alarmAutoActionDuration: 0, // seconds, 0 to ring until dismissed
+    timerAutoActionDuration: 0,
+    alarmTimeoutAction: 'stop', // 'stop', 'snooze'
+    timerTimeoutAction: 'stop', // 'stop', 'repeat'
     // Off for new installs: system-wide shortcuts keep other programs from receiving those keys
     globalShortcuts: false
 };
@@ -87,14 +91,40 @@ const NOTIFICATION_HEIGHT = 160;
 const NOTIFICATION_MARGIN = 20;
 const WM_ENDSESSION = 0x0016;
 const UNRESPONSIVE_GRACE_MS = 15_000;
+// Work that can wait until the app is on screen, so it doesn't slow down the launch itself
+const LOGIN_ITEM_SYNC_DELAY_MS = 5_000;
 
-function getIconPath() {
-    if (process.env.VITE_DEV_SERVER_URL) {
-        return path.join(__dirname, '../public/icon.png');
-    } else {
-        // In prod, Vite copies public assets into dist
-        return path.join(__dirname, '../dist/icon.png');
-    }
+// Shared by every window
+const WEB_PREFERENCES = {
+    nodeIntegration: false,
+    contextIsolation: true,
+    preload: path.join(__dirname, 'preload.js'),
+    spellcheck: false // Otherwise Chromium loads (and first downloads) dictionaries nobody uses here
+};
+
+// Until a new window has a frame to show, Windows fills it with its own dark-mode grey, whatever
+// backgroundColor says; on a busy PC that's visible for a good while. So windows open fully
+// transparent and turn opaque once preload.js reports that the page is really on screen.
+// Call this right after creating the window. show() runs as soon as the page is loaded
+const REVEAL_TIMEOUT_MS = 3_000;
+function showOncePainted(window, show) {
+    window.setOpacity(0);
+    window.webContents.once('dom-ready', show);
+
+    const reveal = () => {
+        clearTimeout(fallback);
+        if (!window.isDestroyed()) window.setOpacity(1);
+    };
+    window.webContents.ipc.once('content-painted', reveal);
+    // Safety net: an alarm popup, or the app itself, must never stay invisible
+    const fallback = setTimeout(() => {
+        if (!window.isDestroyed() && !window.isVisible()) show();
+        reveal();
+    }, REVEAL_TIMEOUT_MS);
+}
+
+function sendToMainWindow(channel, ...args) {
+    if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
 }
 
 // True if a meaningful part of the rectangle is on a connected display (monitors can be unplugged between runs)
@@ -140,7 +170,6 @@ function canRecoverRenderer() {
 }
 
 function createWindow() {
-    const iconPath = getIconPath();
     // Restore the saved window state
     const windowState = appSettings.windowState || {};
     const width = windowState.width || 900;
@@ -157,26 +186,19 @@ function createWindow() {
         minHeight: 520,
         frame: false, // Custom title bar
         backgroundColor: '#000000', // Prevents white flash during minimize/restore
-        webPreferences: {
-            nodeIntegration: false,
-            contextIsolation: true,
-            preload: path.join(__dirname, 'preload.js'),
-            backgroundThrottling: false
-        },
+        webPreferences: { ...WEB_PREFERENCES, backgroundThrottling: false },
         autoHideMenuBar: true,
-        icon: iconPath,
-        show: false // Shown manually via ready-to-show
+        // The packaged app takes its icon from the .exe; decoding a PNG here would only delay the window
+        icon: app.isPackaged ? undefined : path.join(__dirname, '../public/icon.png'),
+        show: false
     });
     win = mainWindow;
+    showOncePainted(mainWindow, () => mainWindow.show());
 
+    // Also shows the window, which is why it comes after showOncePainted()
     if (windowState.isMaximized) {
         mainWindow.maximize();
     }
-
-    // Only show the window once the content is ready (avoids white flash)
-    mainWindow.once('ready-to-show', () => {
-        mainWindow.show();
-    });
 
     // Load dev/prod
     if (process.env.VITE_DEV_SERVER_URL) {
@@ -229,10 +251,7 @@ function createWindow() {
     });
     mainWindow.on('responsive', () => clearTimeout(unresponsiveTimer));
 
-    // Auto-updater: check for updates after the window loads
-    mainWindow.webContents.on('did-finish-load', () => {
-        checkForUpdates();
-    });
+    mainWindow.webContents.on('did-finish-load', () => scheduleUpdateCheck());
 }
 
 // Windows shutdown / restart / log off. These are BrowserWindow events (App has no 'session-end'),
@@ -269,8 +288,7 @@ function createTray() {
     if (tray && !tray.isDestroyed()) return;
 
     try {
-        const iconPath = getIconPath();
-        tray = new Tray(iconPath);
+        tray = new Tray(path.join(__dirname, 'tray.ico'));
         const contextMenu = Menu.buildFromTemplate([
             {
                 label: 'Show App',
@@ -301,16 +319,15 @@ ipcMain.handle('get-settings', () => {
 });
 
 ipcMain.handle('save-setting', (event, key, value) => {
+    // Only known settings, and only with the type they're supposed to have
+    if (!Object.hasOwn(DEFAULT_SETTINGS, key) || typeof value !== typeof DEFAULT_SETTINGS[key]) {
+        console.error(`Ignoring invalid setting "${key}"`);
+        return;
+    }
     appSettings[key] = value;
     saveSettings();
 
-    // Apply immediate effects
-    if (key === 'autoLaunch') {
-        // Only change auto-launch when packaged to avoid "zombie" dev processes
-        if (app.isPackaged) {
-            app.setLoginItemSettings({ openAtLogin: value });
-        }
-    }
+    if (key === 'autoLaunch') return applyLoginItem(appSettings, saveSettings);
 });
 
 // IPC: Power
@@ -454,29 +471,20 @@ ipcMain.handle('show-custom-notification', (event, data) => {
         skipTaskbar: true,
         resizable: false,
         focusable: true, // Needed for tooltips to work on some systems
-        show: false, // Revealed on ready-to-show, so the first frame is the rendered page
-        backgroundColor: '#1a1a1a', // Same as notification.html: anything painted before the page is dark, never white
-        webPreferences: {
-            nodeIntegration: false,
-            contextIsolation: true,
-            preload: path.join(__dirname, 'preload.js')
-        }
+        show: false,
+        backgroundColor: '#1a1a1a', // Same as notification.html
+        webPreferences: WEB_PREFERENCES
     });
     notificationWindow = notifWindow;
     notificationRevealed = false;
 
     notifWindow.setAlwaysOnTop(true, 'screen-saver');
 
-    let revealed = false;
-    const reveal = () => {
-        if (revealed || notifWindow.isDestroyed() || isQuitting || sessionEnding) return;
-        revealed = true;
+    showOncePainted(notifWindow, () => {
+        if (notifWindow.isDestroyed() || isQuitting || sessionEnding) return;
         if (notificationWindow === notifWindow) notificationRevealed = true;
         revealNotification(notifWindow);
-    };
-    notifWindow.once('ready-to-show', reveal);
-    // Safety net: an alarm popup must never stay hidden if ready-to-show doesn't fire
-    setTimeout(reveal, 1000);
+    });
 
     // Retire the popup as soon as it starts closing (e.g. its × button), so a new alert
     // never gets sent to a window that's about to disappear
@@ -511,9 +519,7 @@ ipcMain.handle('close-custom-notification', () => {
 
 // Relay notification actions: notification window -> main process -> main renderer
 ipcMain.on('notification-action', (event, data) => {
-    if (win && !win.isDestroyed()) {
-        win.webContents.send('notification-action', data);
-    }
+    sendToMainWindow('notification-action', data);
 
     // Close the notification window on interaction (Stop, Snooze, Repeat)
     // This ensures the next notification creates a new window with the right focus state
@@ -544,16 +550,12 @@ ipcMain.handle('pick-custom-notification-position', () => {
         alwaysOnTop: true,
         skipTaskbar: true,
         show: false,
-        webPreferences: {
-            nodeIntegration: false,
-            contextIsolation: true,
-            preload: path.join(__dirname, 'preload.js')
-        }
+        webPreferences: WEB_PREFERENCES
     });
     positionPickerWindow = pickerWindow;
 
     pickerWindow.setAlwaysOnTop(true, 'screen-saver');
-    pickerWindow.once('ready-to-show', () => pickerWindow.show());
+    showOncePainted(pickerWindow, () => pickerWindow.show());
 
     pickerWindow.loadFile(path.join(__dirname, 'positionPicker.html'));
 
@@ -598,17 +600,8 @@ ipcMain.handle('delete-file', async (event, filename) => {
 });
 
 // IPC Handlers: Auto-Update
-function checkForUpdates() {
-    if (!app.isPackaged) return;
-    autoUpdater.checkForUpdates().catch(err => {
-        console.log('Update check failed:', err.message);
-    });
-}
-
 ipcMain.handle('start-update-download', () => {
-    autoUpdater.downloadUpdate().catch(err => {
-        console.error('Download update failed:', err.message);
-    });
+    downloadUpdate();
 });
 
 ipcMain.handle('open-external', (event, url) => {
@@ -617,7 +610,6 @@ ipcMain.handle('open-external', (event, url) => {
         shell.openExternal(url);
     }
 });
-
 
 const gotTheLock = app.requestSingleInstanceLock();
 
@@ -637,56 +629,11 @@ if (!gotTheLock) {
     });
 
     app.whenReady().then(() => {
-        // autoUpdater configuration
-        autoUpdater.autoDownload = false;
-        autoUpdater.autoInstallOnAppQuit = false;
-
-        autoUpdater.on('update-available', (info) => {
-            if (win && !win.isDestroyed()) {
-                win.webContents.send('update-available', {
-                    version: info.version,
-                    releaseUrl: `https://github.com/PietroFilippo/ClockApp/releases/tag/v${info.version}`
-                });
-            }
-        });
-
-        autoUpdater.on('download-progress', (progress) => {
-            if (win && !win.isDestroyed()) {
-                win.webContents.send('update-progress', {
-                    percent: Math.round(progress.percent)
-                });
-            }
-        });
-
-        autoUpdater.on('update-downloaded', () => {
-            if (win && !win.isDestroyed()) {
-                win.webContents.send('update-downloaded');
-            }
-            // Wait a brief moment, then install
-            setTimeout(() => {
-                if (!sessionEnding) autoUpdater.quitAndInstall(false, true);
-            }, 1500);
-        });
-
-        autoUpdater.on('error', (err) => {
-            console.error('Auto-updater error:', err?.message || err);
-            if (win && !win.isDestroyed()) {
-                win.webContents.send('update-error');
-            }
-        });
-
+        initUpdater({ send: sendToMainWindow, mayInstall: () => !sessionEnding });
         createWindow();
-        createTray();
-
-        // The app usually lives in the tray for days, so don't only check at startup
-        setInterval(checkForUpdates, 6 * 60 * 60 * 1000);
-
-        // Auto-launch (prod only)
-        if (app.isPackaged) {
-            app.setLoginItemSettings({
-                openAtLogin: appSettings.autoLaunch
-            });
-        }
+        // Adding the icon waits on Explorer, which is slow to answer while Windows is still logging in
+        win.webContents.once('dom-ready', createTray);
+        setTimeout(() => syncLoginItem(appSettings, saveSettings), LOGIN_ITEM_SYNC_DELAY_MS);
     });
 
     app.on('web-contents-created', (event, contents) => {
@@ -757,13 +704,7 @@ ipcMain.on('window-maximize', () => {
     }
 });
 
-// IPC: Taskbar — window title and progress bar
-ipcMain.on('set-window-title', (event, title) => {
-    if (win && !win.isDestroyed()) {
-        win.setTitle(title);
-    }
-});
-
+// IPC: Taskbar progress bar (the window title follows the page's document.title)
 ipcMain.on('set-progress-bar', (event, progress) => {
     if (win && !win.isDestroyed()) {
         // progress: 0.0 to 1.0 to show, -1 to remove
@@ -786,9 +727,7 @@ ipcMain.handle('register-global-shortcuts', (event, shortcuts) => {
         if (!accelerator) return;
         try {
             const registered = globalShortcut.register(accelerator, () => {
-                if (win && !win.isDestroyed()) {
-                    win.webContents.send('global-shortcut-triggered', action);
-                }
+                sendToMainWindow('global-shortcut-triggered', action);
             });
             if (!registered) refused.push(accelerator);
         } catch (err) {
@@ -802,7 +741,6 @@ ipcMain.handle('register-global-shortcuts', (event, shortcuts) => {
 ipcMain.on('unregister-global-shortcuts', () => {
     globalShortcut.unregisterAll();
 });
-
 
 ipcMain.on('window-move', (event, { deltaX, deltaY }) => {
     const senderWin = BrowserWindow.fromWebContents(event.sender);

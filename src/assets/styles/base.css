@@ -32,7 +32,12 @@ body {
 }
 
 .view-container {
-    animation: fadeIn 0.3s ease;
+    animation: fadeIn 0.15s ease;
+}
+
+/* The first view after launch, see updateView() in main.js */
+.content-area.no-entrance > .view-container {
+    animation: none;
 }
 
 @keyframes fadeIn {

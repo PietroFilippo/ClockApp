@@ -52,5 +52,12 @@ FunctionEnd
 !macro customUnInstall
   ${ifNot} ${isUpdated}
     Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
+
+    # "Start at login": the logon task created by electron/loginItem.js and its registry fallback
+    ReadEnvStr $0 USERNAME
+    nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /TN "Clock App ($0)" /F'
+    Pop $0
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APP_ID}"
   ${endIf}
 !macroend

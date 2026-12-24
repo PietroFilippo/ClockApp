@@ -1,4 +1,5 @@
-const CACHE_NAME = 'clock-app-v3.4.0';
+// The app registers this file as sw.js?v=<version> (see src/main.js), so each release gets its own cache
+const CACHE_NAME = `clock-app-v${new URL(self.location.href).searchParams.get('v')}`;
 
 // Activate immediately without waiting for open tabs
 self.addEventListener('install', () => {
