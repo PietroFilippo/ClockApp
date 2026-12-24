@@ -30,7 +30,7 @@ A modern, elegant desktop app for time management and productivity, built with *
 
 - Create alarms with specific times and custom labels
 - **Repeat**: Set alarms for specific days of the week (with a "Select all" button)
-- **Custom Sounds**: Choose from 13 bundled sounds or add your own audio files
+- **Custom Sounds**: Choose from 13 bundled sounds or add your own audio files. If a custom file goes missing, the default sound plays instead
 - **Snooze**: Postpone alarms with configurable intervals (1–30 min)
 - **Persistence**: Alarms, snooze states, and settings are saved automatically
 - **Multi-select and Swipe**: Delete alarms in bulk or with quick swipe gestures
@@ -74,7 +74,7 @@ A modern, elegant desktop app for time management and productivity, built with *
 
 | Setting | Description |
 |---|---|
-| **Start at login** | Opens Clock App when you log in (packaged Windows app) |
+| **Start at login** | Opens Clock App shortly after you log in (packaged Windows app) |
 | **Minimize to tray** | Closing the window keeps the app running in the background; turn it off to quit on close |
 | **Prevent sleep** | Keeps the computer and display awake while a timer or interval is running; paused countdowns do not request it |
 | **Notifications take focus** | The app popup takes keyboard focus when it appears |
@@ -98,7 +98,7 @@ A modern, elegant desktop app for time management and productivity, built with *
 
 ### 🔄 Automatic Updates
 
-- Automatic check for new versions via **GitHub Releases** on startup and every 6 hours
+- Automatic check for new versions via **GitHub Releases** shortly after startup and every 6 hours; retried after 15 minutes when offline
 - Banner with an **Update** button (downloads and installs automatically) and a **View Release** button (opens the page in the browser)
 - Animated progress bar during download
 - Download errors appear in the banner with a **Retry** button
@@ -106,13 +106,15 @@ A modern, elegant desktop app for time management and productivity, built with *
 
 ### 📱 Overall User Experience
 
+- **Fast Startup**: Everything that isn't needed for the first screen (updater, tray icon, time zone list) loads after it. Windows appear only once their content is drawn, so there's no blank flash.
 - **Scroll Persistence**: Tab scroll positions are remembered during the current app session.
 - **Swipe Gestures**: Advanced fling physics (`translateX`) integration for deleting elements.
+- **Idle in the Tray**: Alarms and timers keep exact time while the window is hidden, but nothing is drawn.
 - **Taskbar Status**: The window title shows the nearest running timer's countdown, or the running stopwatch when there are no running timers. The taskbar progress bar tracks the timer.
 - **Accurate Timing**: Timers, interval steps, and snoozes use absolute deadlines to catch up after sleep/resume or reopening the app. Intervals advance past all elapsed steps. Alarms missed by at most 30 minutes are checked on wake or reopening.
 - **Keyboard and Motion**: Enter saves standard edit dialogs; Escape closes them or stops an in-app ringing alert. Focusable controls have visible keyboard focus, and CSS animations respect reduced-motion preferences.
 - **Stability**: Windows shutdown/logoff handlers save window state and flush storage before session end. Renderer recovery is limited to three attempts per minute and disabled during quit/shutdown. Local crash reporting is enabled, with dumps stored in `%APPDATA%\Clock App\Crashpad`.
-- **Data Recovery**: Invalid settings fall back to defaults. Shared JSON loaders preserve invalid values under `<key>.corrupt` and use defaults; some feature-specific loaders still have limitations noted below.
+- **Data Recovery**: Invalid settings fall back to defaults. Saved data that can't be read is kept under `<key>.corrupt` and replaced by defaults, and unusable entries in a list are skipped without affecting the rest.
 
 ---
 
@@ -135,13 +137,16 @@ The project uses an architecture based on **Electron** with **Vite** for bundlin
 ```
 clockapp/
 ├── electron/                       # Main Process
-│   ├── main.js                     # Electron entry point, IPC, autoUpdater, tray
+│   ├── main.js                     # Electron entry point: windows, IPC, tray
+│   ├── loginItem.js                # Start at login (Task Scheduler, registry as fallback)
+│   ├── updater.js                  # Automatic updates, loaded after startup
 │   ├── preload.js                  # Context-isolated bridge (contextBridge + ipcRenderer)
+│   ├── tray.ico                    # Tray icon (16-48 px)
 │   ├── notification.html           # Custom notification window (secondary)
 │   └── positionPicker.html         # Custom position picker for notifications
 │
 ├── src/                            # Renderer Process (UI)
-│   ├── main.js                     # Frontend entry point, routing, and update banner
+│   ├── main.js                     # Frontend entry point, routing, and ringing overlays
 │   │
 │   ├── components/                 # UI components
 │   │   ├── Alarm.js                # Alarms screen (skeleton + granular updates)
@@ -151,6 +156,7 @@ clockapp/
 │   │   ├── Settings.js             # Settings screen
 │   │   ├── Stopwatch.js            # Stopwatch with laps, colors, and speed
 │   │   ├── Timer.js                # Timer with simultaneous cards and details
+│   │   ├── UpdateBanner.js         # "New version" banner with download progress
 │   │   └── WorldClock.js           # World clock with drag & drop
 │   │
 │   ├── modules/                    # Business logic and state management
@@ -177,7 +183,9 @@ clockapp/
 │   │   ├── sanitize.js             # HTML escaping
 │   │   ├── shortcuts.js            # Shared local/global stopwatch shortcuts and conflicts
 │   │   ├── storage.js              # Safe localStorage JSON loading
-│   │   └── time.js                 # Time input helpers and validation
+│   │   ├── taskbar.js              # Countdown in the window title and taskbar button
+│   │   ├── time.js                 # Time input helpers and validation
+│   │   └── visibility.js           # Whether the window is visible or in the tray
 │   │
 │   ├── data/
 │   │   └── timezones.js            # 350+ time zones generated via the Intl API
@@ -203,17 +211,18 @@ clockapp/
 │           └── world-clock.css
 │
 ├── public/                         # Static assets
-│   ├── icon.png                    # App icon
+│   ├── icon.png                    # App icon (512 px, also used for the .exe)
+│   ├── icon-64.png                 # Title bar icon and favicon
 │   ├── manifest.json               # PWA manifest
 │   ├── sw.js                       # Service Worker (network-first caching)
 │   └── sounds/                     # 13 bundled sounds (alarms and notifications)
 │
-├── build/installer.nsh             # NSIS desktop shortcut install/uninstall hooks
+├── build/installer.nsh             # NSIS hooks: desktop shortcut, uninstall cleanup
 ├── dist/                           # Generated renderer build
 ├── release/                        # Generated Windows packages and installer
 ├── package.json                    # Dependencies, scripts, and electron-builder config
 ├── vite.config.js                  # Vite configuration
-└── index.html                      # Main HTML with CSP; Service Worker in browser only
+└── index.html                      # Main HTML with CSP
 ```
 
 ### Rendering Patterns
@@ -228,7 +237,13 @@ Components use several rendering patterns:
 
 ### IPC Communication
 
-Main ↔ Renderer communication uses `contextBridge` + `ipcRenderer`, exposed as `window.electronAPI`, with `contextIsolation: true` and `nodeIntegration: false`. The preload exposes specific methods and listener-removal helpers; main-process IPC sender and payload validation remains incomplete.
+Main ↔ Renderer communication uses `contextBridge` + `ipcRenderer`, exposed as `window.electronAPI`, with `contextIsolation: true` and `nodeIntegration: false`. Settings are checked for a known name and type before they're saved; sender validation for the other channels remains incomplete.
+
+### Startup
+
+- **Start at login** uses a Task Scheduler logon task named `Clock App (<user>)`. Windows opens the apps in the registry's Run key one at a time, waiting up to 30 seconds for each, which could hold this one back by more than a minute. The task skips that queue and needs no admin rights. If it can't be created, the Run key is used instead.
+- **No blank windows**: Windows 11 fills a new window with its own grey until the first frame arrives. `showOncePainted()` in `electron/main.js` opens windows fully transparent and reveals them when `preload.js` reports the first contentful paint, with a 5-second safety net.
+- **Deferred work**: `electron-updater` is imported for the first update check, about 20 seconds after launch. The tray icon follows the window, and the login task is checked 5 seconds in.
 
 ---
 
@@ -240,7 +255,7 @@ The easiest way to install is to download the latest installer directly from the
 
 **[Download latest version (.exe)](https://github.com/PietroFilippo/ClockApp/releases/latest)**
 
-Run the installer and follow the instructions. **Create a desktop icon** is checked by default and can be disabled. The desktop shortcut is removed on uninstall and kept across automatic updates. The installed app checks for updates automatically; click **Update** to download and install one.
+Run the installer and follow the instructions. **Create a desktop icon** is checked by default and can be disabled. Uninstalling removes the desktop shortcut and the start at login entry; automatic updates keep both. The installed app checks for updates automatically; click **Update** to download and install one.
 
 ---
 
@@ -285,6 +300,8 @@ npm run electron:build
 | `npm run electron:build` | Production build (Vite + electron-builder) |
 | `npm run electron:publish` | Build + publish to GitHub Releases |
 
+To release a new version, change `version` in `package.json` (`npm version <x.y.z> --no-git-tag-version` updates the lock file too). The number shown in Settings and the offline cache name follow it.
+
 ---
 
 ## ⌨️ Shortcuts
@@ -296,7 +313,7 @@ npm run electron:build
 | `Alt+S` | Stop stopwatch* |
 | `Alt+R` | Reset and start stopwatch* |
 | `Enter` | Save a standard edit dialog (except buttons, multiline text, or controls that handle Enter) |
-| `Escape` | Close the top standard dialog; stop the alert in an in-app ringing overlay |
+| `Escape` | Close the top dialog; cancel recording a shortcut; stop the alert in an in-app ringing overlay |
 | `Ctrl+R` | Reload application (development only) |
 | `Ctrl+Shift+I` | DevTools (development only) |
 | `Ctrl+Q` | Fully quit the application (while the app is focused) |
@@ -310,8 +327,9 @@ npm run electron:build
 - Alarms and countdowns cannot alert while the app is fully closed or the computer is asleep. Timers/intervals catch up on reopening or wake; missed alarms and snoozes are only recovered within 30 minutes.
 - Deadline-based timing follows the system clock, so manual clock changes can affect elapsed/remaining time.
 - Intervals finish with a brief chime and a quiet notice; there is no interval option to ring until stopped. Save is available only in the in-app finish notice, and completion notices are not persisted across restarts.
-- Some sound/color selection controls are not fully keyboard-accessible. At 400×520, stopwatch controls can be slightly clipped above the navigation until you scroll.
-- Corrupt-data recovery does not cover every saved value; malformed timer or interval collections can still break a feature view.
+- Some sound/color selection controls are not fully keyboard-accessible.
+- Repeating a finished timer can exceed the limit of 10 simultaneous timers, so a repeat never fails.
+- Because it uses Task Scheduler, the app is not listed in Task Manager's Startup tab. Use **Start at login** in Settings instead.
 - The Electron power-save blocker cannot guarantee that the OS will remain awake in every situation.
 - On some systems, custom notifications may not overlay applications in "Exclusive Fullscreen" (games).
 - Automatic updates work in packaged builds. In development mode, the check is disabled.
