@@ -105,22 +105,20 @@ const WEB_PREFERENCES = {
 // Until a new window has a frame to show, Windows fills it with its own dark-mode grey, whatever
 // backgroundColor says; on a busy PC that's visible for a good while. So windows open fully
 // transparent and turn opaque once preload.js reports that the page is really on screen.
-// Call this right after creating the window. show() runs as soon as the page is loaded
-const REVEAL_TIMEOUT_MS = 3_000;
+// Call this right after creating the window. show() runs once, when the page has loaded
+const REVEAL_TIMEOUT_MS = 5_000;
 function showOncePainted(window, show) {
-    window.setOpacity(0);
-    window.webContents.once('dom-ready', show);
-
     const reveal = () => {
-        clearTimeout(fallback);
         if (!window.isDestroyed()) window.setOpacity(1);
     };
+
+    window.setOpacity(0);
     window.webContents.ipc.once('content-painted', reveal);
-    // Safety net: an alarm popup, or the app itself, must never stay invisible
-    const fallback = setTimeout(() => {
-        if (!window.isDestroyed() && !window.isVisible()) show();
-        reveal();
-    }, REVEAL_TIMEOUT_MS);
+    window.webContents.once('dom-ready', () => {
+        show();
+        // Safety net: an alarm popup, or the app itself, must never stay invisible
+        setTimeout(reveal, REVEAL_TIMEOUT_MS);
+    });
 }
 
 function sendToMainWindow(channel, ...args) {
@@ -209,7 +207,8 @@ function createWindow() {
     }
 
     // The page runs unthrottled in the background, so tell it when drawing animations is pointless
-    ['show', 'hide', 'minimize', 'restore'].forEach(change => mainWindow.on(change, () => {
+    // ('enter-full-screen' stands in for 'restore' when a full screen window is un-minimized)
+    ['show', 'hide', 'minimize', 'restore', 'enter-full-screen', 'focus'].forEach(change => mainWindow.on(change, () => {
         sendToMainWindow('window-visibility', mainWindow.isVisible() && !mainWindow.isMinimized());
     }));
 

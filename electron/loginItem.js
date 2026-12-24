@@ -16,12 +16,15 @@ const taskName = `Clock App (${process.env.USERNAME})`;
 // Identifies the task this version would create, to tell whether the installed one is up to date
 const taskSignature = () => `${TASK_VERSION}|${process.execPath}`;
 
-function schtasks(...args) {
-    const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'schtasks.exe');
+// Run one of Windows' own command line tools. Never rejects: a failure is just { ok: false }
+function runSystemTool(name, ...args) {
+    const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', name);
     return new Promise((resolve) => {
-        execFile(exe, args, { windowsHide: true }, (error) => resolve(!error));
+        execFile(exe, args, { windowsHide: true }, (error, stdout) => resolve({ ok: !error, stdout: stdout || '' }));
     });
 }
+
+const schtasks = async (...args) => (await runSystemTool('schtasks.exe', ...args)).ok;
 
 const escapeXml = (text) => text.replace(/[<>&"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
@@ -77,13 +80,26 @@ async function createTask() {
     }
 }
 
-// Quoted, because the install path contains spaces. Versions up to 3.4.0 wrote it unquoted, and
-// Electron only finds an entry when asked for it in the same form
+// Every Run key entry that starts this app, whatever its name: versions before 1.3 used another one.
+// The path is quoted because it contains spaces. Versions up to 3.4.0 wrote it unquoted, and Electron
+// only finds an entry when asked for it in the same form
 const quotedExe = `"${process.execPath}"`;
 const getRunEntries = () => [{}, { path: quotedExe }]
     .flatMap(options => app.getLoginItemSettings(options).launchItems || []);
 
-const removeRunEntry = () => app.setLoginItemSettings({ openAtLogin: false });
+// Whether a Run key entry is turned off in Task Manager's Startup tab. An odd first byte means off;
+// `enabled` alone won't do, as Electron also reports false for "on" values it doesn't know, like 0x06
+async function isTurnedOff({ name, enabled }) {
+    if (enabled) return false;
+    const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
+    const { stdout } = await runSystemTool('reg.exe', 'query', key, '/v', name);
+    const firstByte = stdout.match(/REG_BINARY\s+([0-9A-F]{2})/i)?.[1];
+    return !firstByte || parseInt(firstByte, 16) % 2 === 1;
+}
+
+function removeRunEntries() {
+    getRunEntries().forEach(({ name }) => app.setLoginItemSettings({ openAtLogin: false, name }));
+}
 
 async function apply(settings, save) {
     if (process.platform !== 'win32') {
@@ -93,11 +109,13 @@ async function apply(settings, save) {
 
     if (!settings.autoLaunch) {
         if (settings.loginTask) {
-            await schtasks('/Delete', '/TN', taskName, '/F');
-            delete settings.loginTask;
-            save();
+            const isGone = await schtasks('/Delete', '/TN', taskName, '/F') || !await schtasks('/Query', '/TN', taskName);
+            if (isGone) {
+                delete settings.loginTask;
+                save();
+            }
         }
-        removeRunEntry();
+        removeRunEntries();
         return;
     }
 
@@ -107,7 +125,7 @@ async function apply(settings, save) {
             settings.loginTask = taskSignature();
             save();
         }
-        removeRunEntry(); // Left by versions before the task, or by the fallback below
+        removeRunEntries(); // Left by versions before the task, or by the fallback below
     } else if (getRunEntries().length === 0) {
         app.setLoginItemSettings({ openAtLogin: true, path: quotedExe });
     }
@@ -115,19 +133,27 @@ async function apply(settings, save) {
 
 // Changes run one after the other, so flipping the switch quickly can't leave the two out of step
 let pending = Promise.resolve();
-
-export function applyLoginItem(settings, save) {
+function enqueue(task) {
     if (!app.isPackaged) return pending; // Development builds must not start with Windows
-    pending = pending.then(() => apply(settings, save)).catch(e => console.error('Could not update start at login:', e));
+    pending = pending.then(task).catch(e => console.error('Could not update start at login:', e));
     return pending;
+}
+
+// After the setting changed
+export function applyLoginItem(settings, save) {
+    return enqueue(() => apply(settings, save));
 }
 
 // At startup: move older installs from the Run key to the task and repair a missing or outdated one
 export function syncLoginItem(settings, save) {
-    // Turned off in Task Manager's Startup tab: respect it instead of switching it back on
-    if (app.isPackaged && settings.autoLaunch && getRunEntries().some(entry => !entry.enabled)) {
-        settings.autoLaunch = false;
-        save();
-    }
-    return applyLoginItem(settings, save);
+    return enqueue(async () => {
+        const entries = settings.autoLaunch ? getRunEntries() : [];
+        const turnedOff = await Promise.all(entries.map(isTurnedOff));
+        // The choice made in Task Manager wins, instead of being switched back on
+        if (entries.length > 0 && turnedOff.every(Boolean)) {
+            settings.autoLaunch = false;
+            save();
+        }
+        await apply(settings, save);
+    });
 }

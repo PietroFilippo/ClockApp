@@ -11,14 +11,14 @@ export const DEFAULT_KEYBINDS = {
     reset: 'Alt+R'
 };
 
+// Keys whose DOM name isn't the one Electron expects in a global shortcut
+const KEY_NAMES = { ' ': 'Space', '+': 'Plus', ARROWUP: 'Up', ARROWDOWN: 'Down', ARROWLEFT: 'Left', ARROWRIGHT: 'Right' };
+
 let keybinds = getKeybinds();
 let globalEnabled = false;
 let suspended = false; // While a new shortcut is being recorded
 let unavailable = []; // Accelerators Windows refused because another program already uses them
 let applyCount = 0;
-
-// Keys whose DOM name isn't the one Electron expects in a global shortcut
-const KEY_NAMES = { ' ': 'Space', '+': 'Plus', ARROWUP: 'Up', ARROWDOWN: 'Down', ARROWLEFT: 'Left', ARROWRIGHT: 'Right' };
 
 export function getKeybinds() {
     const saved = loadJSON(STORAGE_KEYS.STOPWATCH_KEYBINDS, {}, isPlainObject);
@@ -26,7 +26,7 @@ export function getKeybinds() {
     for (const action of Object.keys(DEFAULT_KEYBINDS)) {
         if (typeof saved[action] !== 'string') continue;
         // Shortcuts recorded by versions up to 3.4.0 can still have the DOM names
-        keybinds[action] = saved[action].replace(/(?<=\+)(ARROW\w+| |\+)$/, name => KEY_NAMES[name] || name);
+        keybinds[action] = saved[action].replace(/(?<=^|\+)(ARROW\w+| |\+)$/, name => KEY_NAMES[name] || name);
     }
     return keybinds;
 }
