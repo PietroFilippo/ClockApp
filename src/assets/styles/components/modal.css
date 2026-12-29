@@ -169,23 +169,23 @@
     background: #ff6961;
 }
 
-/* Finished interval: nothing is ringing, so Restart/Save cool to neutral and Done takes
+/* Silent finish notice: nothing is ringing, so Restart/Save cool to neutral and Done takes
    the primary orange of ring-overlay-action (green means "start" in this app, red means "stop") */
-.ring-overlay--interval .modal-btn.ring-overlay-action {
+.ring-overlay--silent .modal-btn.ring-overlay-action {
     background: var(--surface-raised);
     color: var(--text-primary);
 }
 
-.ring-overlay--interval .modal-btn.ring-overlay-action:hover {
+.ring-overlay--silent .modal-btn.ring-overlay-action:hover {
     background: var(--surface-hover);
 }
 
-.ring-overlay--interval .modal-btn.save.ring-overlay-stop {
+.ring-overlay--silent .modal-btn.save.ring-overlay-stop {
     background: var(--accent-orange);
     color: black;
 }
 
-.ring-overlay--interval .modal-btn.save.ring-overlay-stop:hover {
+.ring-overlay--silent .modal-btn.save.ring-overlay-stop:hover {
     background: #ffb340;
 }
 

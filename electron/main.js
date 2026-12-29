@@ -45,6 +45,7 @@ const DEFAULT_SETTINGS = {
     timerAutoActionDuration: 0,
     alarmTimeoutAction: 'stop', // 'stop', 'snooze'
     timerTimeoutAction: 'stop', // 'stop', 'repeat'
+    intervalRingOnFinish: false, // false: brief chime + quiet notice; true: ring until stopped
     // Off for new installs: system-wide shortcuts keep other programs from receiving those keys
     globalShortcuts: false
 };
@@ -449,7 +450,8 @@ ipcMain.handle('show-custom-notification', (event, data) => {
         id: data.id,
         repeatCount: data.repeatCount,
         meta: data.meta,
-        type: data.type
+        type: data.type,
+        silent: data.silent
     };
 
     // Reuse the window if it's already on screen: just swap its content
@@ -509,7 +511,8 @@ ipcMain.handle('show-custom-notification', (event, data) => {
             id: String(data.id ?? ''),
             repeatCount: String(data.repeatCount || 0),
             meta: data.meta || '',
-            type: data.type || ''
+            type: data.type || '',
+            silent: data.silent ? 'true' : 'false'
         }
     });
 

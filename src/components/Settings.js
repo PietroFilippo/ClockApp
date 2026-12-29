@@ -62,11 +62,13 @@ export function Settings() {
 
                 ${renderDurationSelector('notificationDuration', 'Close popup after', 'The popup closes on its own after this long.', 'Never')}
 
+                ${renderToggle('intervalRingOnFinish', 'Ring when interval finishes', 'Keep ringing when an interval ends instead of playing a brief chime.')}
+
                 <h3 class="settings-group-title">When you don't respond</h3>
 
-                <h4 class="settings-subgroup-title">Timers</h4>
+                <h4 class="settings-subgroup-title">Timers &amp; intervals</h4>
 
-                ${renderDurationSelector('timerAutoActionDuration', 'Ring for', 'How long a timer rings before acting on its own.', 'Until dismissed')}
+                ${renderDurationSelector('timerAutoActionDuration', 'Ring for', 'How long a timer or ringing interval rings before acting on its own.', 'Until dismissed')}
 
                 ${renderSelect('timerTimeoutAction', 'Then', 'What happens when that time runs out.', [
                     ['stop', 'Stop'],
@@ -204,7 +206,7 @@ export function Settings() {
 
                 if (window.electronAPI) {
                     await window.electronAPI.saveSetting(key, value);
-                    if (key === 'preventSuspend') {
+                    if (key === 'preventSuspend' || key === 'intervalRingOnFinish') {
                         document.dispatchEvent(new CustomEvent('settings-updated', { detail: { key, value } }));
                     }
                     if (key === 'globalShortcuts') {

@@ -59,8 +59,8 @@
             text-overflow: ellipsis;
         }
 
-        /* A finished interval is silent: its context line stays quiet too */
-        body.is-interval .context {
+        /* A silent finished interval keeps its context line quiet too */
+        body.is-silent-interval .context {
             color: #a1a1a6;
         }
 
@@ -165,14 +165,14 @@
             color: #1a1a1a;
         }
 
-        /* Finished interval: nothing is ringing, so Restart cools to neutral and Done
+        /* Silent finished interval: nothing is ringing, so Restart cools to neutral and Done
            takes the same orange as Snooze/Repeat (green means "start" in this app) */
-        body.is-interval .btn-repeat {
+        body.is-silent-interval .btn-repeat {
             background-color: #3a3a3c;
             color: #ffffff;
         }
 
-        body.is-interval .btn-stop {
+        body.is-silent-interval .btn-stop {
             background-color: #ff9f0a;
             color: #1a1a1a;
         }
@@ -247,6 +247,7 @@
             const id = data.id;
             const repeatCount = parseInt(data.repeatCount || '0');
             const isInterval = data.type === 'interval';
+            const isSilentInterval = isInterval && (data.silent === 'true' || data.silent === true);
 
             // Titles look like "Alarm (07:30)", "Snooze (07:39)", "Timer Finished" or "Interval Finished":
             // the kind and the time become a context phrase, the label becomes the headline
@@ -291,7 +292,7 @@
             messageEl.textContent = rawMessage;
             messageEl.title = rawMessage;
 
-            document.body.classList.toggle('is-interval', isInterval);
+            document.body.classList.toggle('is-silent-interval', isSilentInterval);
 
             const snoozeBtn = document.getElementById('snooze');
             snoozeBtn.style.display = snoozeEnabled ? 'block' : 'none';
@@ -307,7 +308,7 @@
             };
 
             const stopBtn = document.getElementById('stop');
-            stopBtn.textContent = isInterval ? 'Done' : 'Stop';
+            stopBtn.textContent = isSilentInterval ? 'Done' : 'Stop';
             stopBtn.onclick = () => {
                 window.electronAPI.sendNotificationAction({ action: 'stop', id });
             };
@@ -322,7 +323,8 @@
             id: params.get('id'),
             repeatCount: params.get('repeatCount'),
             meta: params.get('meta'),
-            type: params.get('type')
+            type: params.get('type'),
+            silent: params.get('silent')
         });
 
         // Listen for updates

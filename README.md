@@ -13,7 +13,7 @@ A desktop clock app inspired by the iOS Clock app, built with **Electron**, **Vi
 - **Alarms** — Custom labels, weekday repeat schedules, configurable snooze (1–30 min), and 13 bundled sounds plus custom audio files (falls back to the default sound if a custom file goes missing).
 - **Stopwatch** — Hundredths-of-a-second digital and canvas analog views (swipe or click dots to switch), fastest/slowest lap highlighting with a custom color picker, 1×–2× speed multiplier, customizable shortcuts, and `.txt` export.
 - **Timers** — Up to 10 simultaneous countdown cards with a circular progress detail view, Recents (20) and Saved presets (10, with replace picker), and one-click repeat from alerts.
-- **Intervals** — Multi-step cycles (up to 30 steps, 10 saved presets) with drag-and-drop and inline step editing, live draft persistence, a separate audio channel for step chimes, and a quiet finish notice (Restart, Done, and Save for unsaved runs).
+- **Intervals** — Multi-step cycles (up to 30 steps, 10 saved presets) with drag-and-drop and inline step editing, live draft persistence, a separate audio channel for step chimes, and a finish notice (brief chime by default, or ring until stopped via Settings; Restart, Done/Stop, and Save for unsaved runs).
 - **Notifications** — Windows native notifications, custom draggable always-on-top popups (corner or custom screen position, focus toggle, auto-close), and an in-app overlay with optional auto-stop / snooze / repeat timeouts.
 - **Desktop Integration & Reliability** — System tray, taskbar countdown title and progress bar (tracks the nearest running timer, or the stopwatch), automatic updates via GitHub Releases, deadline-based timing across sleep/restarts, deferred startup with no blank window flash, local Crashpad dumps (`%APPDATA%\Clock App\Crashpad`), and corrupt-data recovery (`<key>.corrupt`).
 
@@ -32,7 +32,8 @@ A desktop clock app inspired by the iOS Clock app, built with **Electron**, **Vi
 | **Notification style** | Windows notification, App popup, Both, or None (sounds and the in-app overlay still work) |
 | **Popup position** | Corner presets or Custom via **Choose a spot on screen** |
 | **Close popup after** | 5 s – 10 min, Custom (seconds), or Never (0); closing or auto-closing a popup only hides it without stopping the alert |
-| **Ring for** / **Then** | Separate timeouts and actions for timers (Stop/Repeat) and alarms (Stop/Snooze); Until dismissed (0) disables automatic actions |
+| **Ring when interval finishes** | Keeps ringing when an interval ends instead of playing a brief chime |
+| **Ring for** / **Then** | Separate timeouts and actions for timers/ringing intervals (Stop/Repeat) and alarms (Stop/Snooze); Until dismissed (0) disables automatic actions |
 | **Global shortcuts** | System-wide stopwatch shortcuts (off on new installs; existing installs keep their setting); conflicts are flagged in Settings and **Shortcuts** |
 | **Exit Clock App** | Fully quits the app after confirmation |
 
@@ -113,8 +114,7 @@ clockapp/
 ## Known Limitations
 
 - **Closed app, sleep & clock changes**: Alerts cannot fire while the app is closed or the PC is asleep. Timers and intervals catch up on wake or reopen, and missed alarms/snoozes recover within 30 minutes. Because timing relies on the system clock (`Date.now()`), manual clock changes affect active countdowns and stopwatch elapsed time.
-- **Intervals**: Finish with a brief chime and silent notice (no ring-until-stopped option); **Save** is only in the in-app notice, and finish notices are not persisted across restarts.
+- **Intervals**: **Save** is only in the in-app finish notice, and finish notices are not persisted across restarts.
 - **Task Manager Startup tab**: Because **Start at login** uses Task Scheduler, the app isn't listed in Task Manager's Startup tab — use **Start at login** in Settings instead.
 - **Windows / OS constraints**: Unsigned installers and updates may trigger SmartScreen; custom popups may not appear over Exclusive Fullscreen games; Electron's power-save blocker cannot guarantee staying awake in every situation; Windows doesn't animate minimized taskbar hover previews (the window title and progress bar are used instead).
-- **Keyboard accessibility**: Some sound-picker items and color-picker controls are not fully keyboard-accessible.
 - **Minor behaviors**: Repeating a finished timer can exceed the 10-timer limit so repeats never fail; automatic update checks are disabled in development builds.

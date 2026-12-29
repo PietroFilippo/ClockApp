@@ -25,6 +25,15 @@ class IntervalTimerManager {
         this.activePresetId = null;
         this.intervalId = null;
         this.chimeStopTimeout = null; // Cuts the finishing chime short, see finish()
+        this.ringOnFinish = false;
+        this.settingsLoaded = !window.electronAPI;
+        this._runId = 0;
+        this.settingsReady = window.electronAPI
+            ? window.electronAPI.getSettings()
+                .then((settings) => { this.ringOnFinish = settings.intervalRingOnFinish === true; })
+                .catch(() => { })
+                .finally(() => { this.settingsLoaded = true; })
+            : Promise.resolve();
 
         this.loadState();
         if (this.isRunning && !this.isPaused) {
@@ -35,6 +44,8 @@ class IntervalTimerManager {
         document.addEventListener('settings-updated', (e) => {
             if (e.detail.key === 'preventSuspend') {
                 this.updatePowerBlocker();
+            } else if (e.detail.key === 'intervalRingOnFinish') {
+                this.ringOnFinish = e.detail.value === true;
             }
         });
 
@@ -158,6 +169,7 @@ class IntervalTimerManager {
         this.isRunning = true;
         this.isPaused = false;
         this.pausedRemainingMs = null;
+        this._runId++;
         // A quick restart must not let the previous run's delayed stop cut this run's chimes
         clearTimeout(this.chimeStopTimeout);
 
@@ -218,12 +230,10 @@ class IntervalTimerManager {
     // Move past every step whose deadline has passed: normally one, but several after sleep or
     // while the app was closed. Plays a single chime however many steps were skipped
     advanceElapsedSteps(now) {
-        audioManager.playChime(this.soundId);
-
         while (now >= this.stepEndsAt) {
             if (this.currentStepIndex >= this.steps.length - 1) {
                 // Last step — finish
-                this.finish();
+                this.finish({ playChime: true });
                 return;
             }
             this.currentStepIndex++;
@@ -232,42 +242,63 @@ class IntervalTimerManager {
             this.stepEndsAt += this.totalSecondsCurrentStep * 1000;
         }
 
+        audioManager.playChime(this.soundId);
         this.remainingSeconds = Math.ceil((this.stepEndsAt - now) / 1000);
         this.saveState();
         this.notify();
     }
 
-    finish() {
+    finish({ playChime = false } = {}) {
+        const runId = this._runId;
+        const steps = this.steps.map(s => ({ ...s }));
+        const soundId = this.soundId;
+        const presetLabel = this.presetLabel;
+        const presetId = this.activePresetId;
+
         this.stopTicking();
         this.isRunning = false;
         this.isPaused = false;
-        // Stop the sound when finished
-        this.chimeStopTimeout = setTimeout(() => audioManager.stopChime(), 2000);
         this.saveState();
         this.updatePowerBlocker();
         this.notify('interval-timer-finished', {
-            activePresetId: this.activePresetId,
-            presetLabel: this.presetLabel
+            activePresetId: presetId,
+            presetLabel
         });
 
-        // Shown from any tab (and as a popup when the app isn't focused). It's silent:
-        // the step chime already played once, an interval shouldn't ring until stopped
-        notificationService.triggerAlert({
-            id: INTERVAL_ALERT_ID,
-            type: 'interval',
-            title: 'Interval Finished',
-            body: this.presetLabel || 'All steps completed!',
-            soundId: this.soundId,
-            silent: true,
-            snoozeEnabled: false,
-            repeatEnabled: true,
-            data: {
-                steps: this.steps.map(s => ({ ...s })),
-                soundId: this.soundId,
-                presetLabel: this.presetLabel,
-                presetId: this.activePresetId
+        const triggerFinishAlert = () => {
+            if (runId !== this._runId) return;
+
+            if (this.ringOnFinish) {
+                // Silence any in-flight step chime so it doesn't overlap the looping finish alarm
+                clearTimeout(this.chimeStopTimeout);
+                audioManager.stopChime();
+            } else {
+                if (playChime) audioManager.playChime(soundId);
+                this.chimeStopTimeout = setTimeout(() => audioManager.stopChime(), 2000);
             }
-        });
+
+            // Shown from any tab (and as a popup when the app isn't focused). Silent by default
+            // (brief chime only), or loops the sound until stopped when "Ring when interval finishes" is on
+            notificationService.triggerAlert({
+                id: INTERVAL_ALERT_ID,
+                type: 'interval',
+                title: 'Interval Finished',
+                body: presetLabel || 'All steps completed!',
+                soundId,
+                silent: !this.ringOnFinish,
+                snoozeEnabled: false,
+                repeatEnabled: true,
+                data: {
+                    steps,
+                    soundId,
+                    presetLabel,
+                    presetId
+                }
+            });
+        };
+
+        if (this.settingsLoaded) triggerFinishAlert();
+        else this.settingsReady.then(triggerFinishAlert);
     }
 
     // Run the finished interval again (Restart in its alert)
@@ -303,6 +334,7 @@ class IntervalTimerManager {
     }
 
     cancel() {
+        this._runId++;
         this.stopTicking();
         this.isRunning = false;
         this.isPaused = false;

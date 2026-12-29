@@ -95,7 +95,7 @@ export class NotificationService {
                 if (currentAlert.type === 'alarm') {
                     autoDuration = settings.alarmAutoActionDuration || 0;
                     if (settings.alarmTimeoutAction === 'snooze') action = 'snooze';
-                } else if (currentAlert.type === 'timer') {
+                } else if (currentAlert.type === 'timer' || (currentAlert.type === 'interval' && !currentAlert.silent)) {
                     autoDuration = settings.timerAutoActionDuration || 0;
                     if (settings.timerTimeoutAction === 'repeat') action = 'repeat';
                 }
@@ -145,6 +145,7 @@ export class NotificationService {
                     id: alert.id,
                     repeatCount: alert.repeatCount,
                     type: alert.type,
+                    silent: alert.silent,
                     // The popup's context line ("10:00 timer"); alarms carry their time in the title
                     meta: alert.type === 'timer' ? timerDurationLabel(alert.data) : ''
                 });

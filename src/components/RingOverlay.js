@@ -2,7 +2,7 @@ import { showModal } from '../utils/modal.js';
 import { escapeHtml } from '../utils/sanitize.js';
 
 /**
- * Shows the ringing overlay for Alarms or Timers.
+ * Shows the ringing overlay or finish notice for Alarms, Timers, or Intervals.
  *
  * @param {Object} options
  * @param {string} options.title - modal title.
@@ -14,10 +14,11 @@ import { escapeHtml } from '../utils/sanitize.js';
  * @param {Object} [options.secondaryButton] - extra button with the same shape as actionButton.
  * @param {string} [options.stopLabel] - stop button text (default "Stop").
  * @param {string} [options.type] - alert type ('alarm', 'timer', 'interval'); sets a ring-overlay--<type> class.
- * @param {Function} options.onStop - handler for the stop button (formerly "Save"); Escape also stops.
+ * @param {boolean} [options.silent] - true when nothing is ringing (cools button colors via ring-overlay--silent).
+ * @param {Function} options.onStop - handler for the stop button; Escape also stops.
  * @returns {HTMLElement} overlay element, with dismiss() to remove it without stopping the alert.
  */
-export function showRingOverlay({ title, timeDisplay, label, actionButton, secondaryButton, stopLabel = 'Stop', type, onStop }) {
+export function showRingOverlay({ title, timeDisplay, label, actionButton, secondaryButton, stopLabel = 'Stop', type, silent = false, onStop }) {
     const safeTimeDisplay = escapeHtml(timeDisplay);
     const safeLabel = escapeHtml(label);
     const content = `
@@ -46,6 +47,7 @@ export function showRingOverlay({ title, timeDisplay, label, actionButton, secon
     });
     overlay.classList.add('ring-overlay');
     if (type) overlay.classList.add(`ring-overlay--${type}`);
+    if (silent) overlay.classList.add('ring-overlay--silent');
 
     overlay.dismiss = () => {
         handled = true;

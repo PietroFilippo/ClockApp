@@ -92,7 +92,7 @@ function onNotificationRing(e) {
     title = 'Interval finished';
     timeDisplay = presetLabel || 'All steps completed';
     label = presetLabel ? 'All steps completed' : '';
-    stopLabel = 'Done';
+    stopLabel = alert.silent ? 'Done' : 'Stop';
 
     actionButton = {
       text: 'Restart',
@@ -123,6 +123,7 @@ function onNotificationRing(e) {
     secondaryButton,
     stopLabel,
     type: alert.type,
+    silent: alert.silent,
     onStop: () => {
       // Forget this overlay first: stopping can synchronously show the next alert's overlay
       if (currentOverlay && currentOverlay.element === overlay) currentOverlay = null;
@@ -153,6 +154,9 @@ document.addEventListener('notification-action', (e) => {
   if (type === 'alarm') {
     if (action === 'snooze') alarmManager.snoozeAlarm(id);
     else alarmManager.stopAlarm(id);
+  } else if (type === 'interval') {
+    if (action === 'repeat') intervalTimerManager.restartFromAlert();
+    else notificationService.stopAlert(id);
   } else if (action === 'repeat') {
     timerManager.repeatFromAlert(id);
   } else {
