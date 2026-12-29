@@ -53,12 +53,12 @@ export function openSoundSettingsModal(onSave) {
           <div class="sound-main-info">
             <span class="custom-sound-name" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(s.name)}">${escapeHtml(truncate(s.name, 25))}</span>
             <div class="sound-actions">
-              <button class="sound-btn reset-preview" data-id="${s.id}" title="Reset">⏮</button>
-              <button class="sound-btn play-preview" data-id="${s.id}" data-src="${s.data}" title="Play/Pause">▶</button>
-              ${!isBuiltIn ? `<button class="sound-btn delete" data-id="${s.id}" title="Delete">🗑</button>` : ''}
+              <button type="button" class="sound-btn reset-preview" data-id="${s.id}" title="Reset" aria-label="Restart ${escapeHtml(s.name)}">⏮</button>
+              <button type="button" class="sound-btn play-preview" data-id="${s.id}" data-name="${escapeHtml(s.name)}" title="Play/Pause" aria-label="Play ${escapeHtml(s.name)}">▶</button>
+              ${!isBuiltIn ? `<button type="button" class="sound-btn delete" data-id="${s.id}" title="Delete" aria-label="Delete ${escapeHtml(s.name)}">🗑</button>` : ''}
             </div>
           </div>
-          <input type="range" class="seek-bar" data-id="${s.id}" value="0" step="0.1">
+          <input type="range" class="seek-bar" data-id="${s.id}" value="0" step="0.1" aria-label="Seek ${escapeHtml(s.name)}">
         </div>
       `).join('');
     }
@@ -102,8 +102,8 @@ export function openSoundSettingsModal(onSave) {
             if (!reached) {
                 uploadSection.innerHTML = `
             <div class="file-input-wrapper">
-              <div class="upload-btn">Upload Sound (Max ${window.electronAPI ? LIMITS.MAX_FILE_SIZE_MB_ELECTRON + 'MB' : LIMITS.MAX_FILE_SIZE_MB_BROWSER + 'MB'})</div>
-              <input type="file" id="sound-upload" accept="audio/*">
+              <button type="button" class="upload-btn" id="sound-upload-btn">Upload Sound (Max ${window.electronAPI ? LIMITS.MAX_FILE_SIZE_MB_ELECTRON + 'MB' : LIMITS.MAX_FILE_SIZE_MB_BROWSER + 'MB'})</button>
+              <input type="file" id="sound-upload" accept="audio/*" hidden>
             </div>
           `;
                 attachUploadListener();
@@ -130,7 +130,9 @@ export function openSoundSettingsModal(onSave) {
             const seekBar = item.querySelector('.seek-bar');
 
             if (id === playingId && previewAudio) {
-                playBtn.textContent = previewAudio.paused ? '▶' : '⏸';
+                const isPlaying = !previewAudio.paused;
+                playBtn.textContent = isPlaying ? '⏸' : '▶';
+                playBtn.setAttribute('aria-label', `${isPlaying ? 'Pause' : 'Play'} ${playBtn.dataset.name}`);
                 seekBar.style.display = 'block';
                 if (!isNaN(previewAudio.duration)) {
                     seekBar.max = previewAudio.duration;
@@ -138,6 +140,7 @@ export function openSoundSettingsModal(onSave) {
                 seekBar.value = previewAudio.currentTime;
             } else {
                 playBtn.textContent = '▶';
+                playBtn.setAttribute('aria-label', `Play ${playBtn.dataset.name}`);
                 seekBar.style.display = 'none';
                 seekBar.value = 0;
             }
@@ -152,8 +155,11 @@ export function openSoundSettingsModal(onSave) {
     };
 
     function attachUploadListener() {
+        const uploadBtn = overlay.querySelector('#sound-upload-btn');
         const uploadInput = overlay.querySelector('#sound-upload');
         if (!uploadInput) return;
+
+        if (uploadBtn) uploadBtn.onclick = () => uploadInput.click();
 
         uploadInput.onchange = (e) => {
             const file = e.target.files[0];
@@ -202,7 +208,6 @@ export function openSoundSettingsModal(onSave) {
         container.querySelectorAll('.play-preview').forEach(btn => {
             btn.onclick = () => {
                 const id = btn.dataset.id;
-                const src = btn.dataset.src;
 
                 if (playingId === id) {
                     if (previewAudio.paused) {
@@ -274,15 +279,24 @@ export function openSoundSettingsModal(onSave) {
         });
     }
 
-    // Tab switching
-    overlay.querySelectorAll('.picker-tab').forEach(tab => {
-        tab.onclick = () => {
-            overlay.querySelectorAll('.picker-tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
-            tab.classList.add('active');
-            tab.setAttribute('aria-selected', 'true');
-            currentTab = tab.dataset.tab;
-            stopPreview();
-            renderList();
+    // Tab switching (click + Left/Right arrow keys)
+    const tabs = [...overlay.querySelectorAll('.picker-tab')];
+    const activateTab = (tab) => {
+        tabs.forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
+        tab.classList.add('active');
+        tab.setAttribute('aria-selected', 'true');
+        currentTab = tab.dataset.tab;
+        stopPreview();
+        renderList();
+    };
+    tabs.forEach((tab, idx) => {
+        tab.onclick = () => activateTab(tab);
+        tab.onkeydown = (e) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            e.preventDefault();
+            const next = tabs[(idx + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+            next.focus();
+            activateTab(next);
         };
     });
 

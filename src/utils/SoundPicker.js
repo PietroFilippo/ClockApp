@@ -47,22 +47,39 @@ export function openSoundPicker(currentSoundId, onSelect) {
 
         container.innerHTML = sounds.map(s => `
             <div class="picker-item ${s.id === currentSoundId ? 'selected' : ''}" data-id="${s.id}">
-                <div class="picker-item-info">
+                <button type="button" class="picker-item-info" data-id="${s.id}" aria-pressed="${s.id === currentSoundId}">
                     <span class="picker-item-name" title="${escapeHtml(s.name)}">${escapeHtml(s.name)}</span>
-                </div>
-                <button class="picker-preview-btn ${playingId === s.id ? 'playing' : ''}" data-src="${s.data}" data-id="${s.id}">
+                </button>
+                <button type="button" class="picker-preview-btn ${playingId === s.id ? 'playing' : ''}" data-id="${s.id}" data-name="${escapeHtml(s.name)}" aria-label="${playingId === s.id ? 'Pause' : 'Preview'} ${escapeHtml(s.name)}">
                     ${playingId === s.id ? '⏸' : '▶'}
                 </button>
             </div>
         `).join('');
 
-        // Add listeners
+        const setPreviewState = (btn, isPlaying) => {
+            btn.textContent = isPlaying ? '⏸' : '▶';
+            btn.classList.toggle('playing', isPlaying);
+            btn.setAttribute('aria-label', `${isPlaying ? 'Pause' : 'Preview'} ${btn.dataset.name}`);
+        };
+
+        // Add listeners (button handles keyboard + click; item click covers the row padding)
+        const selectSound = (id) => {
+            stopPreview();
+            onSelect(id);
+            overlay.close();
+        };
+
+        container.querySelectorAll('.picker-item-info').forEach(btn => {
+            btn.onclick = (e) => {
+                e.stopPropagation();
+                selectSound(btn.dataset.id);
+            };
+        });
+
         container.querySelectorAll('.picker-item').forEach(item => {
             item.onclick = (e) => {
                 if (e.target.closest('.picker-preview-btn')) return;
-                stopPreview();
-                onSelect(item.dataset.id);
-                overlay.close();
+                selectSound(item.dataset.id);
             };
         });
 
@@ -72,46 +89,54 @@ export function openSoundPicker(currentSoundId, onSelect) {
             btn.onclick = (e) => {
                 e.stopPropagation();
                 const id = btn.dataset.id;
-                // const src = btn.dataset.src; // audioManager handles src lookup
 
                 if (playingId === id) {
                     if (previewAudio.paused) {
                         previewAudio.play();
-                        btn.textContent = '⏸';
+                        setPreviewState(btn, true);
                     } else {
                         previewAudio.pause();
-                        btn.textContent = '▶';
+                        setPreviewState(btn, false);
                     }
                 } else {
                     stopPreview();
                     playingId = id;
                     audioManager.playPreview(id);
-                    btn.textContent = '⏸';
+                    setPreviewState(btn, true);
 
                     // Use the centralized audio instance
                     previewAudio.onended = () => {
-                        btn.textContent = '▶';
+                        setPreviewState(btn, false);
                         playingId = null;
                     };
 
                     // Update all other buttons
                     container.querySelectorAll('.picker-preview-btn').forEach(b => {
-                        if (b !== btn) b.textContent = '▶';
+                        if (b !== btn) setPreviewState(b, false);
                     });
                 }
             };
         });
     }
 
-    // Tab switching
-    overlay.querySelectorAll('.picker-tab').forEach(tab => {
-        tab.onclick = () => {
-            overlay.querySelectorAll('.picker-tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
-            tab.classList.add('active');
-            tab.setAttribute('aria-selected', 'true');
-            currentTab = tab.dataset.tab;
-            stopPreview();
-            renderList();
+    // Tab switching (click + Left/Right arrow keys)
+    const tabs = [...overlay.querySelectorAll('.picker-tab')];
+    const activateTab = (tab) => {
+        tabs.forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
+        tab.classList.add('active');
+        tab.setAttribute('aria-selected', 'true');
+        currentTab = tab.dataset.tab;
+        stopPreview();
+        renderList();
+    };
+    tabs.forEach((tab, idx) => {
+        tab.onclick = () => activateTab(tab);
+        tab.onkeydown = (e) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            e.preventDefault();
+            const next = tabs[(idx + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+            next.focus();
+            activateTab(next);
         };
     });
 

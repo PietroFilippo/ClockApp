@@ -34,6 +34,10 @@ export function Stopwatch() {
         // While a shortcut is being recorded, Escape only cancels that (see KeybindManager)
         showKeybindsModal = false;
         render();
+      } else if (showSpeedSelector) {
+        removeCloseSpeedListener();
+        showSpeedSelector = false;
+        render();
       }
     }
   };
@@ -164,12 +168,12 @@ export function Stopwatch() {
     const currentSpeed = stopwatchManager.getState().speed;
     const speeds = [1.0, 1.25, 1.5, 1.75, 2.0];
     return `
-      <div class="speed-selector-dropdown">
+      <div class="speed-selector-dropdown" role="menu">
           ${speeds.map(s => `
-              <div class="speed-option ${s === currentSpeed ? 'active' : ''}" data-speed="${s}">
+              <button type="button" class="speed-option ${s === currentSpeed ? 'active' : ''}" data-speed="${s}" role="menuitemradio" aria-checked="${s === currentSpeed}">
                   <span>${s.toFixed(2)}x</span>
-                  ${s === currentSpeed ? '<span>✓</span>' : ''}
-              </div>
+                  ${s === currentSpeed ? '<span aria-hidden="true">✓</span>' : ''}
+              </button>
           `).join('')}
       </div>
       `;

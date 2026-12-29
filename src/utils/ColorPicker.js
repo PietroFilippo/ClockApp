@@ -39,38 +39,38 @@ export class ColorPicker {
             <div class="color-picker-modal">
                 <div class="color-picker-header">
                     <h2>Edit ${this.targetLabel}</h2>
-                    <button class="color-picker-close" id="close-picker">×</button>
+                    <button type="button" class="color-picker-close" id="close-picker" aria-label="Close">×</button>
                 </div>
                 <div class="color-picker-body">
                     <div class="color-picker-left">
                         <div class="color-spectrum-container">
-                            <canvas id="color-spectrum" width="320" height="300"></canvas>
+                            <canvas id="color-spectrum" width="320" height="300" tabindex="0" role="slider" aria-label="Color hue and lightness" aria-roledescription="2D color slider"></canvas>
                             <div class="spectrum-cursor" id="spectrum-cursor"></div>
                         </div>
                         <div class="brightness-slider-container">
-                            <canvas id="brightness-slider" width="40" height="300"></canvas>
+                            <canvas id="brightness-slider" width="40" height="300" tabindex="0" role="slider" aria-label="Brightness" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100"></canvas>
                             <div class="brightness-cursor" id="brightness-cursor"></div>
                         </div>
                     </div>
                     <div class="color-picker-right">
                         <div class="color-preview-box" id="color-preview"></div>
                         <div class="color-input-group">
-                            <input type="text" class="hex-input" id="hex-input" maxlength="7">
+                            <input type="text" class="hex-input" id="hex-input" maxlength="7" aria-label="Hex color">
                         </div>
                         <div class="color-input-group">
                             <label>RGB</label>
                         </div>
                         <div class="rgb-inputs">
                             <div class="rgb-input-row">
-                                <input type="number" class="rgb-input" id="rgb-r" min="0" max="255">
+                                <input type="number" class="rgb-input" id="rgb-r" min="0" max="255" aria-label="Red">
                                 <span>Red</span>
                             </div>
                             <div class="rgb-input-row">
-                                <input type="number" class="rgb-input" id="rgb-g" min="0" max="255">
+                                <input type="number" class="rgb-input" id="rgb-g" min="0" max="255" aria-label="Green">
                                 <span>Green</span>
                             </div>
                             <div class="rgb-input-row">
-                                <input type="number" class="rgb-input" id="rgb-b" min="0" max="255">
+                                <input type="number" class="rgb-input" id="rgb-b" min="0" max="255" aria-label="Blue">
                                 <span>Blue</span>
                             </div>
                         </div>
@@ -82,8 +82,8 @@ export class ColorPicker {
                         <div class="section-header">
                             <span class="section-label">Custom colors</span>
                             <div class="custom-colors-actions">
-                                <button class="custom-action-btn" id="toggle-delete-custom" title="Delete custom colors">🗑️</button>
-                                <button class="custom-action-btn" id="add-custom-color" title="Save current color">+</button>
+                                <button type="button" class="custom-action-btn" id="toggle-delete-custom" title="Delete custom colors" aria-label="Delete custom colors" aria-pressed="false">🗑️</button>
+                                <button type="button" class="custom-action-btn" id="add-custom-color" title="Save current color" aria-label="Save current color">+</button>
                             </div>
                         </div>
                         <div class="custom-colors-grid" id="custom-colors-grid">
@@ -99,8 +99,8 @@ export class ColorPicker {
                 </div>
 
                 <div class="color-picker-actions">
-                    <button class="modal-btn save" id="save-color">OK</button>
-                    <button class="modal-btn cancel" id="cancel-color">Cancel</button>
+                    <button type="button" class="modal-btn save" id="save-color">OK</button>
+                    <button type="button" class="modal-btn cancel" id="cancel-color">Cancel</button>
                 </div>
             </div>
         `;
@@ -117,7 +117,7 @@ export class ColorPicker {
         ];
 
         return basicColors.map(color =>
-            `<div class="basic-color-swatch" data-color="${color}" style="background-color: ${color}"></div>`
+            `<button type="button" class="basic-color-swatch" data-color="${color}" style="background-color: ${color}" aria-label="Select color ${color}" title="${color}"></button>`
         ).join('');
     }
 
@@ -153,6 +153,7 @@ export class ColorPicker {
         const y = Math.max(0, Math.min(this.spectrum.height, e.clientY - rect.top));
 
         this.currentHue = (x / this.spectrum.width) * 360;
+        if (this.currentSat === 0) this.currentSat = 100;
         this.currentLight = (1 - y / this.spectrum.height) * 100;
 
         this.drawBrightnessSlider();
@@ -177,16 +178,53 @@ export class ColorPicker {
     }
 
     attachListeners() {
-        // Spectrum interaction
+        // Spectrum interaction (mouse + keyboard)
         this.spectrum.addEventListener('mousedown', (e) => {
             this.isDraggingSpectrum = true;
             this.handleSpectrum(e);
         });
+        this.spectrum.addEventListener('keydown', (e) => {
+            const hueStep = e.shiftKey ? 15 : 3;
+            const lightStep = e.shiftKey ? 10 : 2;
+            let handled = true;
+            switch (e.key) {
+                case 'ArrowLeft': this.currentHue = Math.max(0, this.currentHue - hueStep); break;
+                case 'ArrowRight': this.currentHue = Math.min(360, this.currentHue + hueStep); break;
+                case 'ArrowUp': this.currentLight = Math.min(100, this.currentLight + lightStep); break;
+                case 'ArrowDown': this.currentLight = Math.max(0, this.currentLight - lightStep); break;
+                case 'Home': this.currentHue = 0; break;
+                case 'End': this.currentHue = 360; break;
+                default: handled = false;
+            }
+            if (!handled) return;
+            e.preventDefault();
+            if (this.currentSat === 0) this.currentSat = 100;
+            this.drawBrightnessSlider();
+            this.updateFromHSL();
+        });
 
-        // Brightness interaction
+        // Brightness interaction (mouse + keyboard)
         this.brightnessSlider.addEventListener('mousedown', (e) => {
             this.isDraggingBrightness = true;
             this.handleBrightness(e);
+        });
+        this.brightnessSlider.addEventListener('keydown', (e) => {
+            const step = e.shiftKey ? 10 : 2;
+            let handled = true;
+            switch (e.key) {
+                case 'ArrowUp':
+                case 'ArrowRight': this.currentLight = Math.min(100, this.currentLight + step); break;
+                case 'ArrowDown':
+                case 'ArrowLeft': this.currentLight = Math.max(0, this.currentLight - step); break;
+                case 'PageUp': this.currentLight = Math.min(100, this.currentLight + 10); break;
+                case 'PageDown': this.currentLight = Math.max(0, this.currentLight - 10); break;
+                case 'Home': this.currentLight = 0; break;
+                case 'End': this.currentLight = 100; break;
+                default: handled = false;
+            }
+            if (!handled) return;
+            e.preventDefault();
+            this.updateFromHSL();
         });
 
         document.addEventListener('mousemove', this.boundHandleGlobalMouseMove);
@@ -251,25 +289,32 @@ export class ColorPicker {
         for (let i = 0; i < this.maxCustomColors; i++) {
             if (i < this.customColors.length) {
                 const color = this.customColors[i];
+                const label = this.isDeletingCustom ? `Delete custom color ${color}` : `Select custom color ${color}`;
                 slots.push(`
                     <div class="custom-color-swatch-container">
-                        <div class="basic-color-swatch custom-swatch" data-index="${i}" data-color="${color}" style="background-color: ${color}"></div>
-                        ${this.isDeletingCustom ? `<div class="delete-overlay" data-index="${i}">×</div>` : ''}
+                        <button type="button" class="basic-color-swatch custom-swatch" data-index="${i}" data-color="${color}" style="background-color: ${color}" aria-label="${label}" title="${color}"></button>
+                        ${this.isDeletingCustom ? `<div class="delete-overlay" aria-hidden="true">×</div>` : ''}
                     </div>
                 `);
             } else {
-                slots.push(`<div class="basic-color-swatch empty-slot"></div>`);
+                slots.push(`<div class="basic-color-swatch empty-slot" aria-hidden="true"></div>`);
             }
         }
         grid.innerHTML = slots.join('');
         grid.classList.toggle('deleting', this.isDeletingCustom);
 
         // Attach listeners for the custom colors
-        grid.querySelectorAll('.custom-swatch, .delete-overlay').forEach(el => {
+        grid.querySelectorAll('.custom-swatch').forEach(el => {
             el.onclick = (e) => {
                 const index = parseInt(el.dataset.index);
                 if (this.isDeletingCustom) {
+                    const wasKeyboard = e.detail === 0;
                     this.deleteCustomColor(index);
+                    if (wasKeyboard) {
+                        const next = grid.querySelector(`.custom-swatch[data-index="${Math.min(index, this.customColors.length - 1)}"]`)
+                            || this.element.querySelector('#toggle-delete-custom');
+                        if (next) next.focus();
+                    }
                 } else {
                     const color = this.customColors[index];
                     const rgb = this.hexToRgb(color);
@@ -300,7 +345,9 @@ export class ColorPicker {
 
     toggleDeleteCustom() {
         this.isDeletingCustom = !this.isDeletingCustom;
-        this.element.querySelector('#toggle-delete-custom').classList.toggle('active', this.isDeletingCustom);
+        const btn = this.element.querySelector('#toggle-delete-custom');
+        btn.classList.toggle('active', this.isDeletingCustom);
+        btn.setAttribute('aria-pressed', String(this.isDeletingCustom));
         this.renderCustomColors();
     }
 
@@ -348,6 +395,11 @@ export class ColorPicker {
 
         const brightnessY = (1 - this.currentLight / 100) * this.brightnessSlider.height;
         this.brightnessCursor.style.top = `${brightnessY}px`;
+
+        const lightPct = Math.round(this.currentLight);
+        this.spectrum.setAttribute('aria-valuetext', `Hue ${Math.round(this.currentHue)}°, lightness ${lightPct}%, ${hex}`);
+        this.brightnessSlider.setAttribute('aria-valuenow', String(lightPct));
+        this.brightnessSlider.setAttribute('aria-valuetext', `${lightPct}%`);
     }
 
     // The chosen color. The hex field can't be used for this: it may hold a half-typed value
