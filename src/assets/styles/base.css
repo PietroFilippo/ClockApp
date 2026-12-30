@@ -24,6 +24,14 @@ body {
     height: 100%;
 }
 
+/* Browsers give form controls their own font (Arial): use the app's everywhere */
+button,
+input,
+select,
+textarea {
+    font-family: inherit;
+}
+
 .content-area {
     flex: 1;
     overflow-y: auto;
@@ -61,6 +69,12 @@ h1 {
 :focus-visible {
     outline: var(--focus-ring);
     outline-offset: 2px;
+}
+
+/* Rows inside clipping lists: draw the ring inward so it isn't cut off */
+.alarm-info:focus-visible {
+    outline-offset: -2px;
+    border-radius: var(--radius-md);
 }
 
 /* Text fields draw their own focus border, so keep the ring flush when it does show */

@@ -14,6 +14,16 @@ export class ContextMenu {
         document.addEventListener('scroll', () => {
             if (this.active) this.hide();
         }, true);
+
+        // Escape closes only the menu, not a dialog or view behind it
+        window.addEventListener('keydown', (e) => {
+            if (!this.active || e.key !== 'Escape') return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            this.hide();
+        }, true);
+
+        window.addEventListener('blur', () => this.hide());
     }
 
     show(x, y, items) {
@@ -60,12 +70,13 @@ export class ContextMenu {
             finalY = y - rect.height;
         }
 
-        this.element.style.left = `${finalX}px`;
-        this.element.style.top = `${finalY}px`;
+        // A long menu in a small window must still start on screen
+        this.element.style.left = `${Math.max(4, finalX)}px`;
+        this.element.style.top = `${Math.max(4, finalY)}px`;
 
         // Animation
         requestAnimationFrame(() => {
-            this.element.classList.add('visible');
+            this.element?.classList.add('visible'); // Already closed again if clicked right away
         });
 
         this.active = true;

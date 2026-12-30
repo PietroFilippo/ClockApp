@@ -1,4 +1,5 @@
 import { escapeHtml } from './sanitize.js';
+import { holdFocus } from './dialogFocus.js';
 
 export function showModal({ title, content, onSave, onClose }) {
   const overlay = document.createElement('div');
@@ -17,11 +18,13 @@ export function showModal({ title, content, onSave, onClose }) {
   `;
 
   document.body.appendChild(overlay);
+  const releaseFocus = holdFocus(overlay);
 
   let closed = false;
   const close = () => {
     if (closed) return;
     closed = true;
+    releaseFocus();
     if (document.body.contains(overlay)) {
       document.body.removeChild(overlay);
     }

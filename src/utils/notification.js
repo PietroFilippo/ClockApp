@@ -1,3 +1,5 @@
+import { holdFocus } from './dialogFocus.js';
+
 export function truncate(text, limit = 60) {
     if (!text) return '';
     return text.length > limit ? text.substring(0, limit) + '...' : text;
@@ -38,6 +40,7 @@ function createModalBase(title, message, buttons) {
     }
 
     document.body.appendChild(overlay);
+    overlay.releaseFocus = holdFocus(overlay);
     return overlay;
 }
 
@@ -47,7 +50,17 @@ function isTopmost(overlay) {
     return overlays[overlays.length - 1] === overlay;
 }
 
+// Enter answers the dialog, unless a button in it has the focus: then Enter presses that button
+// (on Cancel it must not confirm). preventDefault() keeps it from pressing anything behind the dialog
+function isAnswerKey(e, overlay) {
+    if (e.key !== 'Enter' || e.repeat) return false;
+    if (overlay.contains(e.target) && e.target.closest('button')) return false;
+    e.preventDefault();
+    return true;
+}
+
 function cleanup(overlay, handleKey) {
+    overlay.releaseFocus();
     if (document.body.contains(overlay)) {
         document.body.removeChild(overlay);
     }
@@ -77,7 +90,7 @@ export function showAlert(message, title = 'Notification') {
 
         const handleKey = (e) => {
             if (!isTopmost(overlay)) return;
-            if (e.key === 'Escape' || e.key === 'Enter') close();
+            if (e.key === 'Escape' || isAnswerKey(e, overlay)) close();
         };
         window.addEventListener('keydown', handleKey);
 
@@ -103,7 +116,7 @@ export function showConfirm(message, title = 'Confirm', confirmLabel = 'OK') {
         const handleKey = (e) => {
             if (!isTopmost(overlay)) return;
             if (e.key === 'Escape') handleResult(false);
-            else if (e.key === 'Enter') handleResult(true);
+            else if (isAnswerKey(e, overlay)) handleResult(true);
         };
         window.addEventListener('keydown', handleKey);
 

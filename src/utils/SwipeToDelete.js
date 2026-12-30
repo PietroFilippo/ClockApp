@@ -28,6 +28,8 @@ export class SwipeToDelete {
 
     // Pointers
     _onPointerDown(e) {
+        // A swipe released outside the list never sent the click to suppress: don't swallow this one instead
+        this._swipeOccurred = false;
         if (this.isDisabled()) return;
         // Ignore right-click
         if (e.button !== 0) return;
@@ -57,6 +59,7 @@ export class SwipeToDelete {
 
         document.addEventListener('pointermove', this._onPointerMove);
         document.addEventListener('pointerup', this._onPointerUp);
+        document.addEventListener('pointercancel', this._onPointerUp);
     }
 
     _onPointerMove(e) {
@@ -235,6 +238,7 @@ export class SwipeToDelete {
     _cleanupListeners() {
         document.removeEventListener('pointermove', this._onPointerMove);
         document.removeEventListener('pointerup', this._onPointerUp);
+        document.removeEventListener('pointercancel', this._onPointerUp);
     }
 
     _cleanup() {

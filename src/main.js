@@ -279,9 +279,12 @@ function updateView({ isFirstView = false } = {}) {
 
 function updateNav() {
   const navContainer = document.querySelector('#nav-container');
+  const hadFocus = navContainer.contains(document.activeElement);
   navContainer.innerHTML = '';
 
   navContainer.appendChild(Navigation(currentTab, onTabChange));
+  // The bar is rebuilt: keep a keyboard user on the tab they just picked
+  if (hadFocus) navContainer.querySelector('.active')?.focus();
 }
 
 render();
@@ -298,6 +301,14 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     onTabChange(TAB_ORDER[idx]);
   }
+});
+
+// Rows that act as buttons (alarms, timers, saved intervals) answer Enter and Space like real ones
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  if (e.defaultPrevented || e.target.getAttribute?.('role') !== 'button') return;
+  e.preventDefault();
+  if (!e.repeat) e.target.click();
 });
 
 // Offline cache for the browser build only (service workers can't run on Electron's file:// pages)

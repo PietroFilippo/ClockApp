@@ -15,6 +15,7 @@ export function Navigation(activeTab, onTabChange) {
         const button = document.createElement('button');
         button.className = `nav-item ${activeTab === tab.id ? 'active' : ''}`;
         button.title = `${tab.label} (Ctrl+${index + 1})`;
+        if (activeTab === tab.id) button.setAttribute('aria-current', 'page');
         button.innerHTML = `
       <span class="nav-icon">${tab.icon}</span>
       <span class="nav-label">${tab.label}</span>

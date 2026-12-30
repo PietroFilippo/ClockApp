@@ -17,7 +17,7 @@ const ACTION_LABELS = {
     toggle: 'Start or pause',
     lap: 'Lap',
     stop: 'Stop',
-    reset: 'Reset'
+    reset: 'Reset and start'
 };
 
 export class KeybindManager {
@@ -202,7 +202,7 @@ export class KeybindManager {
             suspendShortcuts(false);
             this.onUpdate();
         } catch (err) {
-            this.isListeningForKey = null;
+            this.cancelRecording();
             this.onUpdate();
         }
     }

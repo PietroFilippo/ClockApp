@@ -24,6 +24,9 @@ export function Stopwatch() {
 
   // ESC modal handler
   const handleEsc = (e) => {
+    // An alert ringing on top takes the key first (this view's own dialogs are inside the container)
+    const topOverlay = [...document.querySelectorAll('.modal-overlay')].pop();
+    if (topOverlay && !container.contains(topOverlay)) return;
     if (e.key === 'Escape') {
       if (colorPickerInstance) {
         closeColorPicker();
@@ -152,6 +155,12 @@ export function Stopwatch() {
 
       content += line + `\n`;
     });
+
+    // The lap still being timed is on screen too
+    if (state.laps.length > 0 && state.elapsed > state.previousLapTime) {
+      const lapNum = String(state.laps.length + 1).padEnd(8);
+      content += `${lapNum}${formatTime(state.elapsed - state.previousLapTime).padEnd(14)}${formatTime(state.elapsed)}  [CURRENT]\n`;
+    }
 
     const blob = new Blob([content], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
