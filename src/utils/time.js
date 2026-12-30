@@ -25,6 +25,12 @@ export function setTimeFormat(format) {
     document.dispatchEvent(new CustomEvent('time-format-changed', { detail: { format: normalized } }));
 }
 
+// The browser's own time fields follow the language of the element, not our setting: give them one
+// that uses the chosen format
+export function timeInputLang() {
+    return is12HourFormat() ? 'en-US' : 'en-GB';
+}
+
 // Format a Date into { time, period } respecting the user's 12h/24h preference
 export function formatClockParts(date, { timeZone } = {}) {
     const use12h = is12HourFormat();

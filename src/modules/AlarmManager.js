@@ -8,12 +8,22 @@ const MINUTE_MS = 60 * 1000;
 // if they're at most this old; older ones are skipped rather than ringing hours late
 const MISSED_ALARM_WINDOW_MS = 30 * MINUTE_MS;
 
-const toTimeString = (date) => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+// That day at "HH:MM". A time skipped when DST starts moves forward with the clock (02:30 becomes 03:30)
+function dateAtTime(day, hhmm, dayOffset = 0) {
+    const [hours, minutes] = hhmm.split(':').map(Number);
+    return new Date(day.getFullYear(), day.getMonth(), day.getDate() + dayOffset, hours, minutes);
+}
 const floorToMinute = (ms) => Math.floor(ms / MINUTE_MS) * MINUTE_MS;
 
 export class AlarmManager {
     constructor() {
-        this.alarms = loadList(STORAGE_KEYS.ALARMS, alarm => alarm.id && typeof alarm.time === 'string');
+        this.alarms = loadList(STORAGE_KEYS.ALARMS, alarm => alarm.id && typeof alarm.time === 'string')
+            // Alarms saved by early versions can lack these
+            .map(alarm => ({
+                ...alarm,
+                repeat: Array.isArray(alarm.repeat) ? alarm.repeat : [],
+                snoozeInterval: alarm.snoozeInterval || 9
+            }));
         this.checkTimeout = null;
         // alarm id -> timestamp (ms) when the snooze ends
         this.snoozedAlarms = this.migrateSnoozes(loadJSON(STORAGE_KEYS.SNOOZED_ALARMS, {}, isPlainObject));
@@ -89,20 +99,20 @@ export class AlarmManager {
     }
 
     startMonitoring() {
-        if (this.checkTimeout) clearTimeout(this.checkTimeout);
         this.scheduleNextCheck();
     }
 
+    // Alarms are due at the start of a minute, snoozes at any moment: wake up for whichever comes first
     scheduleNextCheck() {
-        const now = new Date();
-        const seconds = now.getSeconds();
-        const msUntilNextMinute = (60 - seconds) * 1000 - now.getMilliseconds();
+        clearTimeout(this.checkTimeout);
+        const now = Date.now();
+        const nextDue = Math.min(floorToMinute(now) + MINUTE_MS, ...Object.values(this.snoozedAlarms));
 
-        // Add a small buffer (50ms) to make sure we land in the next minute
+        // Add a small buffer (50ms) to make sure we land after that moment
         this.checkTimeout = setTimeout(() => {
             this.checkAlarms();
             this.scheduleNextCheck();
-        }, msUntilNextMinute + 50);
+        }, Math.max(0, nextDue - now) + 50);
     }
 
     checkAlarms() {
@@ -137,15 +147,14 @@ export class AlarmManager {
 
     // Ring every enabled alarm scheduled for this minute. Returns true if an alarm was changed
     checkMinute(date) {
-        const time = toTimeString(date);
         const day = date.getDay();
-        const occurrence = `${date.toDateString()} ${time}`;
         let changed = false;
 
         this.alarms.forEach(alarm => {
-            if (!alarm.enabled || alarm.time !== time) return;
-            const repeats = Array.isArray(alarm.repeat) && alarm.repeat.length > 0;
+            if (!alarm.enabled || dateAtTime(date, alarm.time).getTime() !== date.getTime()) return;
+            const repeats = alarm.repeat.length > 0;
             if (repeats && !alarm.repeat.includes(day)) return;
+            const occurrence = `${date.toDateString()} ${alarm.time}`;
             if (this.lastFired[alarm.id] === occurrence) return;
 
             if (alarm.skipOccurrence === occurrence) {
@@ -222,10 +231,9 @@ export class AlarmManager {
         const alarm = this.alarms.find(a => a.id === alarmId);
         if (!alarm) return;
 
-        const duration = alarm.snoozeInterval || 9;
-        // Minute-aligned like alarms, so it rings at the start of that minute
-        this.snoozedAlarms[alarmId] = floorToMinute(Date.now()) + duration * MINUTE_MS;
+        this.snoozedAlarms[alarmId] = Date.now() + alarm.snoozeInterval * MINUTE_MS;
         this.saveAlarms();
+        this.scheduleNextCheck();
     }
 
     cancelSnooze(alarmId) {
@@ -262,11 +270,13 @@ export class AlarmManager {
                 this.clearSnooze(id);
             }
             const next = { ...previous, ...data, label: data.label || '' };
-            // Changing the schedule invalidates any pending skip
-            const repeatChanged = JSON.stringify(previous.repeat || []) !== JSON.stringify(next.repeat || []);
+            const repeatChanged = JSON.stringify(previous.repeat) !== JSON.stringify(next.repeat);
             if (next.time !== previous.time || repeatChanged) {
+                // Changing the schedule invalidates any pending skip
                 delete next.skipOccurrence;
                 delete next.skipAt;
+                // Setting a new time means it should ring, even if it had switched itself off after ringing
+                next.enabled = true;
             }
             this.alarms[index] = next;
             this.saveAlarms();
@@ -289,15 +299,12 @@ export class AlarmManager {
 
     getNextRingDate(alarm, now = new Date(), { ignoreSkip = false } = {}) {
         if (!alarm || !alarm.enabled || typeof alarm.time !== 'string') return null;
-        const [hours, minutes] = alarm.time.split(':').map(Number);
-        if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
-
-        const repeats = Array.isArray(alarm.repeat) && alarm.repeat.length > 0;
+        const repeats = alarm.repeat.length > 0;
         const nowMs = now.getTime();
 
         for (let offset = 0; offset < 15; offset++) {
-            const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, hours, minutes, 0, 0);
-            if (candidate.getTime() <= nowMs) continue;
+            const candidate = dateAtTime(now, alarm.time, offset);
+            if (!(candidate.getTime() > nowMs)) continue; // Also skips an unreadable time (NaN)
             if (repeats && !alarm.repeat.includes(candidate.getDay())) continue;
             const occ = `${candidate.toDateString()} ${alarm.time}`;
             if (!ignoreSkip && alarm.skipOccurrence === occ) continue;
@@ -306,9 +313,19 @@ export class AlarmManager {
         return null;
     }
 
+    // When the next alarm or snooze rings (null if none is on)
+    getNextRing() {
+        const now = Date.now();
+        const times = [
+            ...this.alarms.map(alarm => this.getNextRingDate(alarm)?.getTime()),
+            ...Object.values(this.snoozedAlarms)
+        ].filter(time => time > now);
+        return times.length > 0 ? new Date(Math.min(...times)) : null;
+    }
+
     skipNextOccurrence(id) {
         const alarm = this.alarms.find(a => a.id === id);
-        if (!alarm || !alarm.enabled || !Array.isArray(alarm.repeat) || alarm.repeat.length === 0) return;
+        if (!alarm || !alarm.enabled || alarm.repeat.length === 0) return;
 
         const next = this.getNextRingDate(alarm, new Date(), { ignoreSkip: true });
         if (!next) return;
@@ -331,7 +348,7 @@ export class AlarmManager {
         const { skipOccurrence, skipAt, ...rest } = alarm;
         this.alarms.push({
             ...rest,
-            repeat: Array.isArray(alarm.repeat) ? [...alarm.repeat] : [],
+            repeat: [...alarm.repeat],
             id: Date.now()
         });
         this.saveAlarms();

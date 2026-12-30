@@ -81,7 +81,8 @@ export class NotificationService {
         if (currentAlert.silent) {
             audioManager.stopAlarm();
         } else {
-            audioManager.playAlarm(currentAlert.soundId);
+            const fadeIn = currentAlert.type === 'alarm' && audioManager.isAlarmFadeIn();
+            audioManager.playAlarm(currentAlert.soundId, { fadeInFrom: fadeIn ? currentAlert.timestamp : null });
         }
 
         // Setup Auto-Action Timeout
@@ -132,7 +133,10 @@ export class NotificationService {
         if (!this.isTopAlert(alert)) return;
 
         if ((type === 'system' || type === 'both') && this.permissionsGranted) {
-            new Notification(alert.title, { body: alert.body });
+            // silent: the app plays the chosen sound itself, and "Silent (visual only)" must stay silent
+            const notification = new Notification(alert.title, { body: alert.body, silent: true });
+            notification.onclick = () => window.electronAPI ? window.electronAPI.showWindow() : window.focus();
+            alert.systemNotification = notification; // Once garbage collected, its click would do nothing
         }
 
         if (type === 'app' || type === 'both') {

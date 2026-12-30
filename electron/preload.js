@@ -21,6 +21,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     onWindowVisibility: (callback) => ipcRenderer.on('window-visibility', (event, isVisible) => callback(isVisible)),
     pickCustomPosition: () => ipcRenderer.invoke('pick-custom-notification-position'),
 
+    showWindow: () => ipcRenderer.send('show-window'),
+    setTrayTooltip: (text) => ipcRenderer.send('set-tray-tooltip', text),
+
     // Taskbar progress bar
     setProgressBar: (progress) => ipcRenderer.send('set-progress-bar', progress),
 

@@ -4,6 +4,10 @@ import { loadList } from './storage.js';
 
 export const SILENT_SOUND_ID = 'silent';
 
+const FADE_IN_MS = 30_000;
+const FADE_STEP_MS = 200;
+const FADE_START = 0.08; // Share of the volume setting an alarm starts at
+
 class AudioManager {
     constructor() {
         this.builtInSounds = [
@@ -29,6 +33,8 @@ class AudioManager {
         // Main audio for alarms and timers
         this.mainAudio = new Audio();
         this.mainAudio.volume = this.volume;
+        this.fadeInterval = null;
+        this.fadeStartedAt = 0;
 
         // Interval step chimes get their own channel so they never cut off a ringing alarm
         this.chimeAudio = new Audio();
@@ -79,7 +85,7 @@ class AudioManager {
 
     setVolume(value) {
         this.volume = Math.max(0, Math.min(1, value));
-        this.mainAudio.volume = this.volume;
+        this._applyAlarmVolume();
         this.chimeAudio.volume = this.volume;
         this.previewAudio.volume = this.volume;
         localStorage.setItem(STORAGE_KEYS.ALARM_VOLUME, this.volume);
@@ -91,12 +97,45 @@ class AudioManager {
         return sound.data;
     }
 
-    playAlarm(soundId) {
+    // fadeInFrom: when the alarm started ringing (ms), to raise the volume gradually from that moment.
+    // An alarm that was covered by another alert carries on where it was instead of going quiet again
+    playAlarm(soundId, { fadeInFrom = null } = {}) {
+        this._stopFade();
         if (this.isSilentSound(soundId)) {
             this.stopAlarm();
             return Promise.resolve();
         }
+        if (fadeInFrom !== null) {
+            this.fadeStartedAt = fadeInFrom;
+            this.fadeInterval = setInterval(() => this._applyAlarmVolume(), FADE_STEP_MS);
+        }
+        this._applyAlarmVolume();
         return this._play(this.mainAudio, this.getSoundSrc(soundId), true);
+    }
+
+    isAlarmFadeIn() {
+        return localStorage.getItem(STORAGE_KEYS.ALARM_FADE_IN) === 'true';
+    }
+
+    setAlarmFadeIn(enabled) {
+        localStorage.setItem(STORAGE_KEYS.ALARM_FADE_IN, String(enabled));
+    }
+
+    _stopFade() {
+        clearInterval(this.fadeInterval);
+        this.fadeInterval = null;
+    }
+
+    // The volume setting, or the part of it reached so far while fading in
+    _applyAlarmVolume() {
+        let level = 1;
+        if (this.fadeInterval !== null) {
+            const progress = Math.max(0, Math.min(1, (Date.now() - this.fadeStartedAt) / FADE_IN_MS));
+            // Squared, because loudness is heard on a curve: a straight line sounds loud almost at once
+            level = FADE_START + (1 - FADE_START) * progress ** 2;
+            if (progress >= 1) this._stopFade();
+        }
+        this.mainAudio.volume = this.volume * level;
     }
 
     async _play(audio, src, loop = false) {
@@ -114,6 +153,7 @@ class AudioManager {
     }
 
     stopAlarm() {
+        this._stopFade();
         this.mainAudio.pause();
         this.mainAudio.currentTime = 0;
     }

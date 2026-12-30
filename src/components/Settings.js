@@ -2,6 +2,10 @@ import { showConfirm } from '../utils/notification.js';
 import { escapeHtml } from '../utils/sanitize.js';
 import { applyShortcuts, getUnavailableShortcuts } from '../utils/shortcuts.js';
 import { getTimeFormat, setTimeFormat } from '../utils/time.js';
+import { audioManager } from '../utils/AudioManager.js';
+
+// Longer than this and a timeout would overflow and fire at once instead
+const MAX_DURATION_SECONDS = 24 * 3600;
 
 export function Settings() {
     const container = document.createElement('div');
@@ -34,6 +38,8 @@ export function Settings() {
                 <div class="setting-item-desc">Applies to World Clock, Alarms, and timer end times.</div>
             </div>
         `;
+        // Kept with the renderer's own data like the time format, so the browser version has it too
+        const fadeInHtml = renderToggle('alarmFadeIn', 'Fade in alarms', 'Alarms start quiet and reach full volume in 30 seconds.', audioManager.isAlarmFadeIn());
 
         if (isElectron) {
             content += `
@@ -45,7 +51,7 @@ export function Settings() {
 
                 <h3 class="settings-group-title">Power</h3>
 
-                ${renderToggle('preventSuspend', 'Prevent sleep', 'Keep the computer awake while a timer is running.')}
+                ${renderToggle('preventSuspend', 'Prevent sleep', 'Keep the computer awake while a timer or interval is running.')}
 
                 <h3 class="settings-group-title">Notifications</h3>
 
@@ -78,6 +84,7 @@ export function Settings() {
 
                 ${renderDurationSelector('notificationDuration', 'Close popup after', 'The popup closes on its own after this long.', 'Never')}
 
+                ${fadeInHtml}
                 ${renderToggle('intervalRingOnFinish', 'Ring when interval finishes', 'Keep ringing when an interval ends instead of playing a brief chime.')}
 
                 <h3 class="settings-group-title">When you don't respond</h3>
@@ -111,6 +118,7 @@ export function Settings() {
             content += `
                 <h3 class="settings-group-title">General</h3>
                 ${timeFormatHtml}
+                ${fadeInHtml}
                 <div class="setting-item settings-download">
                     <h3>Get the desktop app</h3>
                     <p>
@@ -135,18 +143,22 @@ export function Settings() {
             timeFormatSelect.onchange = (e) => setTimeFormat(e.target.value);
         }
 
+        container.querySelector('.setting-toggle[data-key="alarmFadeIn"]').onchange = (e) => {
+            audioManager.setAlarmFadeIn(e.target.checked);
+        };
+
         if (isElectron) {
             attachListeners();
         }
     }
 
-    function renderToggle(key, label, description) {
+    function renderToggle(key, label, description, isOn = settings[key]) {
         return `
             <div class="setting-item">
                 <div class="setting-item-row">
                     <span class="setting-item-label">${label}</span>
                     <label class="switch">
-                        <input type="checkbox" class="setting-toggle" data-key="${key}" ${settings[key] ? 'checked' : ''} aria-label="${escapeHtml(label)}">
+                        <input type="checkbox" class="setting-toggle" data-key="${key}" ${isOn ? 'checked' : ''} aria-label="${escapeHtml(label)}">
                         <span class="slider round"></span>
                     </label>
                 </div>
@@ -210,6 +222,7 @@ export function Settings() {
                         value="${displayValue}"
                         placeholder="Seconds"
                         min="1"
+                        max="${MAX_DURATION_SECONDS}"
                         aria-label="${escapeHtml(label)} in seconds">
                     <span class="custom-duration-unit">seconds</span>
                 </div>
@@ -219,9 +232,11 @@ export function Settings() {
         `;
     }
 
+    const toDuration = (text) => Math.min(MAX_DURATION_SECONDS, Math.max(1, Math.round(Number(text))));
+
     function attachListeners() {
         // Toggles
-        container.querySelectorAll('.setting-toggle').forEach(toggle => {
+        container.querySelectorAll('.setting-toggle:not([data-key="alarmFadeIn"])').forEach(toggle => {
             toggle.onchange = async (e) => {
                 const key = e.target.dataset.key;
                 const value = e.target.checked;
@@ -251,7 +266,7 @@ export function Settings() {
                     const input = inputDiv.querySelector('input');
                     input.focus();
                     if (input.value) {
-                        const numValue = Math.max(1, Number(input.value));
+                        const numValue = toDuration(input.value);
                         settings[key] = numValue;
                         if (window.electronAPI) {
                             await window.electronAPI.saveSetting(key, numValue);
@@ -272,7 +287,12 @@ export function Settings() {
         container.querySelectorAll('.duration-input').forEach(input => {
             input.onchange = async (e) => {
                 const key = e.target.dataset.key;
-                let value = Math.max(1, Number(e.target.value));
+                // Cleared: keep the current duration instead of cutting alerts off after a second
+                if (!(Number(e.target.value) > 0)) {
+                    e.target.value = settings[key] || '';
+                    return;
+                }
+                const value = toDuration(e.target.value);
                 e.target.value = value;
                 localStorage.setItem('custom_dur_' + key, value);
 

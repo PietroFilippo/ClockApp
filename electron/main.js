@@ -59,6 +59,10 @@ try {
         if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
             // Installs from before the off-by-default change keep the global shortcuts they had
             if (!('globalShortcuts' in saved)) saved.globalShortcuts = true;
+            // A hand-edited or damaged value of the wrong type falls back to its default
+            for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
+                if (typeof saved[key] !== typeof value) delete saved[key];
+            }
             appSettings = { ...DEFAULT_SETTINGS, ...saved };
         }
     }
@@ -79,6 +83,7 @@ function saveSettings() {
 
 let win = null;
 let tray = null;
+let trayTooltip = 'Clock App';
 let isQuitting = false;
 let sessionEnding = false;
 let powerBlockerId = null;
@@ -185,7 +190,12 @@ function createWindow() {
         minHeight: 520,
         frame: false, // Custom title bar
         backgroundColor: '#000000', // Prevents white flash during minimize/restore
-        webPreferences: { ...WEB_PREFERENCES, backgroundThrottling: false },
+        webPreferences: {
+            ...WEB_PREFERENCES,
+            backgroundThrottling: false,
+            // Time fields follow their lang attribute, so the alarm editor can match the Time format setting
+            enableBlinkFeatures: 'LangAttributeAwareFormControlUI'
+        },
         autoHideMenuBar: true,
         // The packaged app takes its icon from the .exe; decoding a PNG here would only delay the window
         icon: app.isPackaged ? undefined : path.join(__dirname, '../public/icon.png'),
@@ -307,7 +317,7 @@ function createTray() {
                 }
             }
         ]);
-        tray.setToolTip('Clock App');
+        tray.setToolTip(trayTooltip);
         tray.setContextMenu(contextMenu);
 
         tray.on('click', showMainWindow);
@@ -718,6 +728,15 @@ ipcMain.on('set-progress-bar', (event, progress) => {
         win.setProgressBar(progress);
     }
 });
+
+// IPC: Tray tooltip (the active countdown and the next alarm). Kept for a tray icon created later
+ipcMain.on('set-tray-tooltip', (event, text) => {
+    trayTooltip = String(text);
+    if (tray && !tray.isDestroyed()) tray.setToolTip(trayTooltip);
+});
+
+// IPC: a Windows notification was clicked
+ipcMain.on('show-window', showMainWindow);
 
 ipcMain.on('window-close', () => {
     if (win) win.close();

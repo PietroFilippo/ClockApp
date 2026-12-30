@@ -7,7 +7,8 @@ import { openSoundPicker } from '../utils/SoundPicker.js';
 import { openSoundSettingsModal } from '../utils/SoundSettingsModal.js';
 import { contextMenu } from '../utils/contextMenu.js';
 import { SwipeToDelete } from '../utils/SwipeToDelete.js';
-import { formatHHMMParts, formatTime } from '../utils/time.js';
+import { formatHHMMParts, formatTime, timeInputLang } from '../utils/time.js';
+import { isWindowVisible } from '../utils/visibility.js';
 
 function formatTimeUntil(targetDate, now = new Date()) {
   const diffMs = targetDate.getTime() - now.getTime();
@@ -20,7 +21,8 @@ function formatTimeUntil(targetDate, now = new Date()) {
   const minutes = totalMinutes % 60;
 
   if (days > 0) {
-    return hours > 0 ? `in ${days}d ${hours} hr` : `in ${days}d`;
+    const dayText = `in ${days} day${days > 1 ? 's' : ''}`;
+    return hours > 0 ? `${dayText} ${hours} hr` : dayText;
   }
   if (hours > 0) {
     return minutes > 0 ? `in ${hours} hr ${minutes} min` : `in ${hours} hr`;
@@ -79,6 +81,12 @@ export function Alarm() {
       `;
     }
 
+    // Nothing left to edit: leave edit mode, which hides the + button
+    if (isEditing && alarmManager.getAlarms().length === 0) {
+      isEditing = false;
+      selectedAlarms.clear();
+    }
+
     // Update only the dynamic parts
     updateHeaderState();
     updateAlarmList();
@@ -94,6 +102,7 @@ export function Alarm() {
         editBtn.textContent = isEditing ? 'Done' : 'Edit';
         editBtn.classList.remove('danger');
       }
+      editBtn.style.visibility = alarmManager.getAlarms().length > 0 ? 'visible' : 'hidden';
     }
 
     const audioBtn = container.querySelector('#audio-settings-btn');
@@ -111,25 +120,25 @@ export function Alarm() {
     let htmlContent = labelText;
     let statusLine = '';
 
-    if (alarm.repeat && alarm.repeat.length > 0 && !isSnoozing) {
+    if (alarm.repeat.length > 0 && !isSnoozing) {
       htmlContent += `, <span style="font-size: 12px; color: var(--text-secondary);">${formatDays(alarm.repeat)}</span>`;
     }
 
     if (isSnoozing) {
       const remSec = Math.max(0, Math.ceil(((snoozeDueAt || Date.now()) - Date.now()) / 1000));
-      statusLine = `<span class="alarm-status alarm-snooze-line" data-alarm-id="${alarm.id}">Snoozing · <span class="snooze-remaining">${formatTime(remSec)}</span> left (until ${isSnoozing}) <button type="button" class="cancel-snooze-btn" data-id="${alarm.id}" title="Cancel Snooze" aria-label="Cancel snooze">✕</button></span>`;
+      statusLine = `<span class="alarm-status alarm-snooze-line" data-alarm-id="${alarm.id}">Snoozing, <span class="snooze-remaining">${formatTime(remSec)}</span> left (until ${isSnoozing}) <button type="button" class="cancel-snooze-btn" data-id="${alarm.id}" title="Cancel Snooze" aria-label="Cancel snooze">✕</button></span>`;
     } else if (alarm.enabled) {
       const nextRing = alarmManager.getNextRingDate(alarm);
       const nextText = nextRing ? formatTimeUntil(nextRing) : '';
       if (alarm.skipOccurrence) {
         const skippedLabel = formatSkippedDay(alarm.skipAt);
-        statusLine = `<span class="alarm-status alarm-skip-line" data-alarm-id="${alarm.id}">Skipping ${skippedLabel}${nextText ? ` · next <span class="alarm-countdown-val">${nextText}</span>` : ''} <button type="button" class="cancel-skip-btn" data-id="${alarm.id}">Undo</button></span>`;
+        statusLine = `<span class="alarm-status alarm-skip-line" data-alarm-id="${alarm.id}">Skipping ${skippedLabel}${nextText ? `, rings <span class="alarm-countdown-val">${nextText}</span>` : ''} <button type="button" class="cancel-skip-btn" data-id="${alarm.id}">Undo</button></span>`;
       } else if (nextText) {
         statusLine = `<span class="alarm-status alarm-countdown-line" data-alarm-id="${alarm.id}">Rings <span class="alarm-countdown-val">${nextText}</span></span>`;
       }
     }
 
-    const titleText = labelText + (alarm.repeat && alarm.repeat.length > 0 ? `, ${formatDays(alarm.repeat)}` : '');
+    const titleText = labelText + (alarm.repeat.length > 0 ? `, ${formatDays(alarm.repeat)}` : '');
 
     const { time: displayTime, period } = formatHHMMParts(alarm.time);
     const periodHtml = period ? `<span class="time-period">${period}</span>` : '';
@@ -139,7 +148,7 @@ export function Alarm() {
           <div class="swipe-content">
            ${isEditing ? `<button class="delete-clock-btn" data-id="${alarm.id}">−</button><input type="checkbox" class="select-checkbox" data-id="${alarm.id}" ${selectedAlarms.has(alarm.id) ? 'checked' : ''}>` : ''}
            
-            <div class="alarm-info" data-id="${alarm.id}" style="padding-left: ${isEditing ? '40px' : '0'}; transition: padding 0.3s; cursor: pointer; width: 100%;">
+            <div class="alarm-info" role="button" tabindex="0" data-id="${alarm.id}" style="padding-left: ${isEditing ? '40px' : '0'}; transition: padding 0.3s; cursor: pointer; width: 100%;">
               <span class="alarm-time ${!alarm.enabled ? 'disabled' : ''}">${displayTime}${periodHtml}</span>
               <span class="alarm-label" title="${titleText}">${htmlContent}</span>
               ${statusLine}
@@ -390,8 +399,7 @@ export function Alarm() {
           }
         ];
 
-        const isRepeating = alarm && Array.isArray(alarm.repeat) && alarm.repeat.length > 0;
-        if (alarm && alarm.enabled && isRepeating) {
+        if (alarm && alarm.enabled && alarm.repeat.length > 0) {
           if (alarm.skipOccurrence) {
             menuItems.push({
               label: 'Undo skip',
@@ -453,11 +461,11 @@ export function Alarm() {
 
     const content = `
       <div style="text-align:center; padding: 20px 0;">
-                <input type="time" id="modal-time" value="${alarm.time}" style="font-size: 48px; background: transparent; border: none; color: white; font-family: inherit;">
+                <input type="time" id="modal-time" lang="${timeInputLang()}" value="${alarm.time}" style="font-size: 48px; background: transparent; border: none; color: white; font-family: inherit;">
             </div>
             
-            <div class="modal-section">
-                <div style="display:flex; justify-content: space-between; align-items: flex-end; margin-bottom: 10px;">
+            <div class="modal-section alarm-repeat-section">
+                <div style="display:flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px;">
                      <span style="font-size: 14px; color: var(--text-secondary);">Repeat</span>
                      <button id="toggle-days-btn" style="background:none; border:none; color:var(--accent-orange); cursor:pointer; font-size:13px;">${buttonText}</button>
                 </div>
@@ -602,6 +610,7 @@ export function Alarm() {
 
   // Keep snooze and "Rings in..." countdowns live without rebuilding alarm rows
   function updateCountdowns() {
+    if (!isWindowVisible()) return;
     const now = new Date();
     const nowMs = now.getTime();
     const alarms = alarmManager.getAlarms();
@@ -630,6 +639,7 @@ export function Alarm() {
   }
 
   document.addEventListener('alarms-updated', onAlarmsUpdated);
+  document.addEventListener('window-visibility', updateCountdowns);
 
   render();
   const countdownInterval = setInterval(updateCountdowns, 1000);
@@ -640,6 +650,7 @@ export function Alarm() {
       clearInterval(countdownInterval);
       clearTimeout(toggleRefreshTimeout);
       document.removeEventListener('alarms-updated', onAlarmsUpdated);
+      document.removeEventListener('window-visibility', updateCountdowns);
       swipe.destroy();
     }
   };

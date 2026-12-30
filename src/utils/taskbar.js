@@ -1,21 +1,46 @@
 // Shows the active countdown (timer, interval, or running stopwatch) in the window title and on the
-// taskbar button, so it can be read while the app is minimized
+// taskbar button, so it can be read while the app is minimized. The tray icon's tooltip has it too,
+// along with the next alarm
+import { alarmManager } from '../modules/AlarmManager.js';
 import { timerManager } from '../modules/TimerManager.js';
 import { intervalTimerManager } from '../modules/IntervalTimerManager.js';
 import { stopwatchManager } from '../modules/StopwatchManager.js';
-import { formatTime } from './time.js';
+import { formatTime, formatClockString } from './time.js';
+import { truncate } from './notification.js';
 
 const DEFAULT_TITLE = 'Clock App';
 const NO_PROGRESS = -1;
 
 let stopwatchTicker = null;
 let lastProgress = null;
+let lastTooltip = null;
+let nextAlarmText = '';
 
 function show(title, progress = NO_PROGRESS) {
     // Electron's window title follows document.title
     if (document.title !== title) document.title = title;
     if (window.electronAPI && progress !== lastProgress) window.electronAPI.setProgressBar(progress);
     lastProgress = progress;
+
+    // Windows cuts tooltips at 127 characters: a long label must not push the alarm out
+    const tooltip = [truncate(title, 70), nextAlarmText].filter(Boolean).join('\n');
+    if (window.electronAPI && tooltip !== lastTooltip) window.electronAPI.setTrayTooltip(tooltip);
+    lastTooltip = tooltip;
+}
+
+// "Next alarm: 07:30", "Next alarm: tomorrow 07:30" or "Next alarm: Fri 07:30"
+function updateNextAlarm() {
+    const next = alarmManager.getNextRing();
+    nextAlarmText = '';
+    if (next) {
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        let day = '';
+        if (next.toDateString() === tomorrow.toDateString()) day = 'tomorrow ';
+        else if (next.toDateString() !== new Date().toDateString()) day = `${next.toLocaleDateString('en-US', { weekday: 'short' })} `;
+        nextAlarmText = `Next alarm: ${day}${formatClockString(next)}`;
+    }
+    update();
 }
 
 function update() {
@@ -56,5 +81,8 @@ export function initTaskbar() {
         'interval-timer-updated', 'interval-timer-finished',
         'stopwatch-update'
     ].forEach(event => document.addEventListener(event, update));
-    update();
+
+    ['alarms-updated', 'time-format-changed'].forEach(event => document.addEventListener(event, updateNextAlarm));
+    setInterval(updateNextAlarm, 60_000); // "tomorrow" turns into today at midnight
+    updateNextAlarm();
 }
