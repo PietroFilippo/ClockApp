@@ -9,13 +9,13 @@ A desktop clock app inspired by the iOS Clock app, built with **Electron**, **Vi
 
 ## Features
 
-- **World Clock** — 400+ cities via `Intl.supportedValuesOf('timeZone')` with continent and multi-letter filters, A–Z / GMT sorting, GMT offsets, and drag-to-reorder in Edit mode.
-- **Alarms** — Custom labels, weekday repeat schedules, configurable snooze (1–30 min), and 13 bundled sounds plus custom audio files (falls back to the default sound if a custom file goes missing).
-- **Stopwatch** — Hundredths-of-a-second digital and canvas analog views (swipe or click dots to switch), fastest/slowest lap highlighting with a custom color picker, 1×–2× speed multiplier, customizable shortcuts, and `.txt` export.
-- **Timers** — Up to 10 simultaneous countdown cards with a circular progress detail view, Recents (20) and Saved presets (10, with replace picker), and one-click repeat from alerts.
-- **Intervals** — Multi-step cycles (up to 30 steps, 10 saved presets) with drag-and-drop and inline step editing, live draft persistence, a separate audio channel for step chimes, and a finish notice (brief chime by default, or ring until stopped via Settings; Restart, Done/Stop, and Save for unsaved runs).
+- **World Clock** — 400+ cities via `Intl.supportedValuesOf('timeZone')` with relative day/hour offsets (`Today, +3HRS`), day/night icons, custom clock renaming, a **Compare** time scrubber (±12 h), continent/letter filters, A–Z / GMT sorting, and drag-to-reorder in Edit mode.
+- **Alarms** — Custom labels, weekday repeat schedules, next-ring and live snooze countdowns, one-click skip-next occurrence and duplicate, configurable snooze (1–30 min), and 13 bundled sounds plus **Silent (visual only)** and custom audio files (falls back to default if a custom file goes missing).
+- **Stopwatch** — Hundredths-of-a-second digital and canvas analog views with a blue lap hand (swipe or click dots to switch), live current-lap row with total elapsed times, fastest/slowest lap highlighting with a custom color picker, 1×–2× speed multiplier, customizable shortcuts, and `.txt` export.
+- **Timers** — Up to 10 simultaneous countdown cards with finish-time readouts (`🔔 09:15`), a circular progress detail view, live editing of ongoing timers (remaining time, label, sound, `+1 min`, and Reset), quick duration chips, Recents (20) and Saved presets (10, with replace picker), and one-click repeat from alerts.
+- **Intervals** — Multi-step cycles (up to 30 steps, 10 saved presets, configurable repeat rounds or `∞` loop) with drag-and-drop and inline name/duration editing, live draft persistence, a separate audio channel for step chimes, and a finish notice (brief chime by default, or ring until stopped via Settings; Restart, Done/Stop, and Save for unsaved runs).
 - **Notifications** — Windows native notifications, custom draggable always-on-top popups (corner or custom screen position, focus toggle, auto-close), and an in-app overlay with optional auto-stop / snooze / repeat timeouts.
-- **Desktop Integration & Reliability** — System tray, taskbar countdown title and progress bar (tracks the nearest running timer, or the stopwatch), automatic updates via GitHub Releases, deadline-based timing across sleep/restarts, deferred startup with no blank window flash, local Crashpad dumps (`%APPDATA%\Clock App\Crashpad`), and corrupt-data recovery (`<key>.corrupt`).
+- **Desktop Integration & Reliability** — System tray, taskbar countdown title and progress bar (tracks the nearest running timer, running interval, or stopwatch), automatic updates via GitHub Releases, deadline-based timing across sleep/restarts, deferred startup with no blank window flash, local Crashpad dumps (`%APPDATA%\Clock App\Crashpad`), and corrupt-data recovery (`<key>.corrupt`).
 
 *World Clock, Alarms, Timers, and Intervals all support swipe-left to delete, bulk Edit multi-select, and right-click context menus.*
 
@@ -25,6 +25,7 @@ A desktop clock app inspired by the iOS Clock app, built with **Electron**, **Vi
 
 | Setting | Description |
 |---|---|
+| **Time format** | 24-hour or 12-hour (AM/PM) across World Clock, Alarms, and timer end times |
 | **Start at login** | Opens Clock App shortly after Windows login (packaged app; Task Scheduler task with Run-key fallback) |
 | **Minimize to tray** | Keeps the app running in the background when closed; turn off to quit on close |
 | **Prevent sleep** | Keeps the computer and display awake while a timer or interval is running (paused countdowns don't block sleep) |
@@ -79,6 +80,7 @@ To release a new version, bump `version` in `package.json` (`npm version <x.y.z>
 | `Alt+L` | Record lap* |
 | `Alt+S` | Stop stopwatch* |
 | `Alt+R` | Reset and start stopwatch* |
+| `Ctrl+1`–`Ctrl+6` | Switch tabs (when no modal is open) |
 | `Enter` | Save or confirm the top dialog (outside buttons, multiline fields, or controls handling Enter) |
 | `Escape` | Close the top dialog, cancel recording a shortcut, or stop an in-app ringing alert |
 | `Ctrl+Q` | Fully quit the app (while focused) |
