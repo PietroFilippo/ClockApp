@@ -59,6 +59,17 @@
     flex: none;
 }
 
+.timer-display-center {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+}
+
 .timer-display-text {
     position: absolute;
     top: 50%;
@@ -67,6 +78,74 @@
     font-size: 64px;
     font-weight: 200;
     font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.timer-display-center .timer-display-text {
+    position: static;
+    transform: none;
+}
+
+.timer-end-time {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 15px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+}
+
+.timer-end-time.paused {
+    opacity: 0.45;
+}
+
+.timer-detail-quick-actions {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+.timer-quick-btn {
+    background: var(--surface-raised);
+    color: var(--text-primary);
+    border: none;
+    border-radius: 16px;
+    padding: 6px 14px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.timer-quick-btn:hover {
+    background: var(--surface-hover);
+}
+
+.timer-quick-presets {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 auto 14px;
+    max-width: 400px;
+}
+
+.timer-preset-chip {
+    background: var(--surface-raised);
+    color: var(--text-tertiary);
+    border: none;
+    border-radius: 14px;
+    padding: 5px 11px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.timer-preset-chip:hover {
+    background: var(--surface-hover);
+    color: var(--accent-orange);
 }
 
 .progress-ring {
@@ -88,6 +167,14 @@
 
     .timer-display-text {
         font-size: 36px;
+    }
+
+    .timer-end-time {
+        font-size: 12px;
+    }
+
+    .timer-detail-quick-actions {
+        margin-bottom: 8px;
     }
 
     .timer-detail-label {
@@ -280,12 +367,30 @@
     line-height: 1.1;
 }
 
+.timer-card-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
 .timer-card-label {
     font-size: 14px;
     color: var(--text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.timer-card-end {
+    font-size: 12px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+}
+
+.timer-card.paused .timer-card-end {
+    opacity: 0.45;
 }
 
 .timer-card-controls {
@@ -348,14 +453,24 @@
 /* The "+" and "Back" header buttons share the header styles in components/header.css */
 
 .timer-detail-label {
+    display: block;
+    background: none;
+    border: none;
+    border-radius: var(--radius-md);
+    padding: 4px 10px;
+    font-family: inherit;
     font-size: 16px;
     color: var(--text-secondary);
     text-align: center;
-    margin-bottom: 8px;
+    margin: 0 auto 8px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     max-width: 280px;
-    margin-left: auto;
-    margin-right: auto;
+    cursor: pointer;
+}
+
+.timer-detail-label:hover {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.06);
 }

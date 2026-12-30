@@ -9,7 +9,33 @@ import { openSoundSettingsModal } from '../utils/SoundSettingsModal.js';
 import { contextMenu } from '../utils/contextMenu.js';
 import { STORAGE_KEYS, LIMITS } from '../utils/constants.js';
 import { SwipeToDelete } from '../utils/SwipeToDelete.js';
-import { formatTime, attachTimeInputValidation } from '../utils/time.js';
+import { formatTime, formatClockString, attachTimeInputValidation } from '../utils/time.js';
+
+const QUICK_PRESETS = [
+    { label: '1m', h: 0, m: 1, s: 0 },
+    { label: '5m', h: 0, m: 5, s: 0 },
+    { label: '10m', h: 0, m: 10, s: 0 },
+    { label: '15m', h: 0, m: 15, s: 0 },
+    { label: '30m', h: 0, m: 30, s: 0 },
+    { label: '1h', h: 1, m: 0, s: 0 }
+];
+
+function formatTimerEndTime(timer) {
+    const endMs = (!timer.isPaused && Number.isFinite(timer.endsAt))
+        ? timer.endsAt
+        : Date.now() + (timer.remainingMs ?? timer.remainingSeconds * 1000);
+    return formatClockString(new Date(endMs));
+}
+
+function renderQuickPresetsHTML() {
+    return `
+      <div class="timer-quick-presets" aria-label="Quick durations">
+        ${QUICK_PRESETS.map(p =>
+            `<button type="button" class="timer-preset-chip" data-h="${p.h}" data-m="${p.m}" data-s="${p.s}">${p.label}</button>`
+        ).join('')}
+      </div>
+    `;
+}
 
 export function Timer() {
     const container = document.createElement('div');
@@ -262,6 +288,24 @@ export function Timer() {
                 return;
             }
 
+            // Edit active timer button or label (detail view)
+            if (target.closest('#edit-active-timer-btn') || target.closest('.timer-detail-label')) {
+                if (selectedTimerId) openEditActiveTimerModal(selectedTimerId);
+                return;
+            }
+
+            // Quick +1 min (detail view)
+            if (target.closest('#detail-add-min-btn')) {
+                if (selectedTimerId) timerManager.addTime(selectedTimerId, 60);
+                return;
+            }
+
+            // Quick reset (detail view)
+            if (target.closest('#detail-reset-btn')) {
+                if (selectedTimerId) timerManager.reset(selectedTimerId);
+                return;
+            }
+
             // Click on recent/saved item (edit or start)
             const recentInfo = target.closest('.recent-item-info');
             if (recentInfo) {
@@ -280,6 +324,26 @@ export function Timer() {
         });
 
         container.addEventListener('contextmenu', (e) => {
+            const activeCard = e.target.closest('.timer-card');
+            if (activeCard) {
+                e.preventDefault();
+                const timerId = activeCard.dataset.timerId;
+                const timer = timerManager.getTimer(timerId);
+                if (!timer) return;
+
+                contextMenu.show(e.clientX, e.clientY, [
+                    { label: 'Edit', primary: true, action: () => openEditActiveTimerModal(timerId) },
+                    { label: '+1 min', action: () => timerManager.addTime(timerId, 60) },
+                    { label: 'Reset', action: () => timerManager.reset(timerId) },
+                    {
+                        label: timer.isPaused ? 'Resume' : 'Pause',
+                        action: () => timer.isPaused ? timerManager.resume(timerId) : timerManager.pause(timerId)
+                    },
+                    { label: 'Cancel', danger: true, action: () => timerManager.cancel(timerId) }
+                ]);
+                return;
+            }
+
             const recentInfo = e.target.closest('.recent-item-info');
             if (recentInfo) {
                 e.preventDefault();
@@ -377,6 +441,7 @@ export function Timer() {
         const offset = cardCircumference - progress * cardCircumference;
         const timeStr = formatTime(timer.remainingSeconds);
         const labelStr = escapeHtml(timer.label || 'Timer');
+        const endTimeStr = formatTimerEndTime(timer);
         const pausedClass = timer.isPaused ? 'paused' : '';
 
         return `
@@ -406,7 +471,10 @@ export function Timer() {
         </div>
         <div class="timer-card-info">
           <span class="timer-card-time">${timeStr}</span>
-          <span class="timer-card-label" title="${labelStr}">${labelStr}</span>
+          <div class="timer-card-meta">
+            <span class="timer-card-label" title="${labelStr}">${labelStr}</span>
+            <span class="timer-card-end" title="Finishes at ${endTimeStr}"><span aria-hidden="true">🔔</span> <span class="timer-card-end-value">${endTimeStr}</span></span>
+          </div>
         </div>
         <div class="timer-card-controls">
           <button class="timer-card-btn pause-resume" data-timer-id="${timer.id}" title="${timer.isPaused ? 'Resume' : 'Pause'}">
@@ -437,7 +505,9 @@ export function Timer() {
         </div>
       </div>
 
-      <div class="modal-section" style="margin: 0 auto 30px;">
+      ${renderQuickPresetsHTML()}
+
+      <div class="modal-section" style="margin: 0 auto 20px;">
           <div class="modal-row">
               <span>Label</span>
               <input type="text" id="timer-label" value="" placeholder="Timer" maxlength="200">
@@ -480,6 +550,14 @@ export function Timer() {
         if (hoursInput) attachTimeInputValidation(hoursInput, 23, { maxDigits: 2 });
         if (minutesInput) attachTimeInputValidation(minutesInput, 59, { maxDigits: 2 });
         if (secondsInput) attachTimeInputValidation(secondsInput, 59, { maxDigits: 2 });
+
+        container.querySelectorAll('.timer-preset-chip').forEach(chip => {
+            chip.onclick = () => {
+                if (hoursInput) hoursInput.value = chip.dataset.h;
+                if (minutesInput) minutesInput.value = chip.dataset.m;
+                if (secondsInput) secondsInput.value = chip.dataset.s;
+            };
+        });
     }
 
     // A timer of 0 seconds can't run: say so rather than closing the dialog as if it had been saved
@@ -539,15 +617,17 @@ export function Timer() {
             return;
         }
 
+        const endTimeStr = formatTimerEndTime(timer);
         container.innerHTML = `
       <div class="header">
         <button class="timer-back-btn header-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Back</button>
         <h1>Timers</h1>
         <div class="add-btn-container">
+          <button class="header-btn" id="edit-active-timer-btn">Edit</button>
           <button class="header-btn" id="audio-settings-btn">Sound</button>
         </div>
       </div>
-      <div class="timer-detail-label">${escapeHtml(timer.label || 'Timer')}</div>
+      <button type="button" class="timer-detail-label" title="Click to edit timer">${escapeHtml(timer.label || 'Timer')}</button>
       <div class="timer-display-container">
         <svg class="progress-ring" width="300" height="300">
           <circle
@@ -570,7 +650,17 @@ export function Timer() {
             style="stroke-dasharray: ${detailCircumference} ${detailCircumference}; stroke-dashoffset: ${detailCircumference};"
           />
         </svg>
-        <div class="timer-display-text">${formatTime(timer.remainingSeconds)}</div>
+        <div class="timer-display-center">
+          <div class="timer-display-text">${formatTime(timer.remainingSeconds)}</div>
+          <div class="timer-end-time ${timer.isPaused ? 'paused' : ''}" title="Finishes at ${endTimeStr}">
+            <span aria-hidden="true">🔔</span>
+            <span class="timer-end-value">${endTimeStr}</span>
+          </div>
+        </div>
+      </div>
+      <div class="timer-detail-quick-actions">
+        <button type="button" class="timer-quick-btn" id="detail-add-min-btn">+1 min</button>
+        <button type="button" class="timer-quick-btn" id="detail-reset-btn">Reset</button>
       </div>
       <div class="controls">
         <button class="control-btn stop" id="detail-cancel-btn">Cancel</button>
@@ -594,8 +684,21 @@ export function Timer() {
             return;
         }
 
+        const labelEl = container.querySelector('.timer-detail-label');
+        if (labelEl) labelEl.textContent = timer.label || 'Timer';
+
         const textDisplay = container.querySelector('.timer-display-text');
         if (textDisplay) textDisplay.textContent = formatTime(timer.remainingSeconds);
+
+        const endTimeStr = formatTimerEndTime(timer);
+        const endWrap = container.querySelector('.timer-end-time');
+        const endVal = container.querySelector('.timer-end-value');
+        if (endWrap) {
+            endWrap.classList.toggle('paused', timer.isPaused);
+            endWrap.title = `Finishes at ${endTimeStr}`;
+        }
+        if (endVal) endVal.textContent = endTimeStr;
+
         updateDetailProgress(timer.remainingSeconds, timer.totalSeconds);
 
         const pauseBtn = container.querySelector('#detail-pause-btn');
@@ -644,6 +747,8 @@ export function Timer() {
         </div>
       </div>
 
+      ${renderQuickPresetsHTML()}
+
       <div class="modal-section">
           <div class="modal-row">
               <span>Label</span>
@@ -681,6 +786,99 @@ export function Timer() {
             const input = overlay.querySelector('#' + inputId);
             const max = inputId.includes('hours') ? 23 : 59;
             attachTimeInputValidation(input, max);
+        });
+
+        overlay.querySelectorAll('.timer-preset-chip').forEach(chip => {
+            chip.onclick = () => {
+                overlay.querySelector('#modal-hours').value = chip.dataset.h;
+                overlay.querySelector('#modal-minutes').value = chip.dataset.m;
+                overlay.querySelector('#modal-seconds').value = chip.dataset.s;
+            };
+        });
+
+        const soundTrigger = overlay.querySelector('#modal-sound-trigger');
+        const soundValue = overlay.querySelector('#modal-sound-value');
+        if (soundTrigger) {
+            soundTrigger.onclick = () => {
+                openSoundPicker(soundValue.value, (selectedId) => {
+                    soundValue.value = selectedId;
+                    soundTrigger.textContent = audioManager.getSoundName(selectedId);
+                });
+            };
+        }
+    }
+
+    // Edit an ongoing (running or paused) timer
+    function openEditActiveTimerModal(timerId) {
+        const timer = timerManager.getTimer(timerId);
+        if (!timer) return;
+
+        const rem = Math.max(0, timer.remainingSeconds);
+        const remH = Math.min(23, Math.floor(rem / 3600));
+        const remM = Math.floor((rem % 3600) / 60);
+        const remS = rem % 60;
+        let timeEdited = false;
+
+        const content = `
+      <div class="modal-section">
+        <div class="timer-picker" style="transform: scale(0.8);">
+            <div class="picker-col">
+                <input type="number" id="modal-hours" class="timer-input" min="0" max="23" value="${remH}">
+                <div class="timer-label">hours</div>
+            </div>
+            <div class="picker-col">
+                <input type="number" id="modal-minutes" class="timer-input" min="0" max="59" value="${remM}">
+                <div class="timer-label">min</div>
+            </div>
+            <div class="picker-col">
+                <input type="number" id="modal-seconds" class="timer-input" min="0" max="59" value="${remS}">
+                <div class="timer-label">sec</div>
+            </div>
+        </div>
+      </div>
+
+      <div class="modal-section">
+          <div class="modal-row">
+              <span>Label</span>
+              <input type="text" id="modal-label" value="${escapeHtml(timer.label || '')}" placeholder="Timer" maxlength="200">
+          </div>
+          <div class="modal-row">
+              <span>When Timer Ends</span>
+              <button id="modal-sound-trigger" class="sound-select-btn" data-sound="${timer.soundId}" title="${escapeHtml(audioManager.getSoundName(timer.soundId))}">
+                  ${escapeHtml(audioManager.getSoundName(timer.soundId))}
+              </button>
+              <input type="hidden" id="modal-sound-value" value="${timer.soundId}">
+          </div>
+      </div>
+    `;
+
+        const overlay = showModal({
+            title: 'Edit Active Timer',
+            content,
+            onSave: (ov) => {
+                const label = ov.querySelector('#modal-label').value;
+                const soundId = ov.querySelector('#modal-sound-value').value;
+                const updates = { label, soundId };
+
+                if (timeEdited) {
+                    const hours = Number(ov.querySelector('#modal-hours').value);
+                    const minutes = Number(ov.querySelector('#modal-minutes').value);
+                    const seconds = Number(ov.querySelector('#modal-seconds').value);
+                    if (!hasDuration(hours, minutes, seconds)) return false;
+                    updates.hours = hours;
+                    updates.minutes = minutes;
+                    updates.seconds = seconds;
+                }
+
+                timerManager.updateActiveTimer(timerId, updates);
+                audioManager.setLastUsedSound(soundId);
+            }
+        });
+
+        ['modal-hours', 'modal-minutes', 'modal-seconds'].forEach(inputId => {
+            const input = overlay.querySelector('#' + inputId);
+            const max = inputId.includes('hours') ? 23 : 59;
+            attachTimeInputValidation(input, max, { onChange: () => { timeEdited = true; } });
         });
 
         const soundTrigger = overlay.querySelector('#modal-sound-trigger');
@@ -969,6 +1167,21 @@ export function Timer() {
 
             const timeEl = card.querySelector('.timer-card-time');
             if (timeEl) timeEl.textContent = formatTime(timer.remainingSeconds);
+
+            const labelEl = card.querySelector('.timer-card-label');
+            if (labelEl) {
+                const labelText = timer.label || 'Timer';
+                if (labelEl.textContent !== labelText) {
+                    labelEl.textContent = labelText;
+                    labelEl.title = labelText;
+                }
+            }
+
+            const endTimeStr = formatTimerEndTime(timer);
+            const endWrap = card.querySelector('.timer-card-end');
+            const endVal = card.querySelector('.timer-card-end-value');
+            if (endWrap) endWrap.title = `Finishes at ${endTimeStr}`;
+            if (endVal && endVal.textContent !== endTimeStr) endVal.textContent = endTimeStr;
 
             const ringCircle = card.querySelector('.card-ring-circle');
             if (ringCircle) {

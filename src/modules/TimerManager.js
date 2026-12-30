@@ -311,6 +311,86 @@ class TimerManager {
         }
     }
 
+    // Edit an ongoing (running or paused) timer's label, sound, and/or remaining time
+    updateActiveTimer(timerId, { hours, minutes, seconds, label, soundId } = {}) {
+        const timer = this.timers.get(timerId);
+        if (!timer) return false;
+
+        if (hours !== undefined || minutes !== undefined || seconds !== undefined) {
+            const h = Number(hours) || 0;
+            const m = Number(minutes) || 0;
+            const s = Number(seconds) || 0;
+            const newRemaining = h * 3600 + m * 60 + s;
+            if (newRemaining <= 0) return false;
+
+            timer.totalSeconds = newRemaining;
+            timer.remainingSeconds = newRemaining;
+            timer.initialHours = h;
+            timer.initialMinutes = m;
+            timer.initialSeconds = s;
+
+            if (timer.isPaused) {
+                timer.remainingMs = newRemaining * 1000;
+            } else {
+                timer.endsAt = Date.now() + newRemaining * 1000;
+            }
+        }
+
+        if (label !== undefined) timer.label = label || '';
+        if (soundId !== undefined) timer.soundId = soundId || 'default';
+
+        this.saveState();
+        this.notify('timers-tick');
+        return true;
+    }
+
+    // Adjust remaining time on an active timer (e.g. +60s)
+    addTime(timerId, deltaSeconds) {
+        const timer = this.timers.get(timerId);
+        if (!timer || !Number.isFinite(deltaSeconds)) return false;
+
+        const now = Date.now();
+        if (timer.isPaused) {
+            const currentMs = timer.remainingMs ?? timer.remainingSeconds * 1000;
+            timer.remainingMs = Math.max(1000, currentMs + deltaSeconds * 1000);
+            timer.remainingSeconds = Math.ceil(timer.remainingMs / 1000);
+        } else {
+            const currentMs = Math.max(0, timer.endsAt - now);
+            const newMs = Math.max(1000, currentMs + deltaSeconds * 1000);
+            timer.endsAt = now + newMs;
+            timer.remainingSeconds = Math.ceil(newMs / 1000);
+        }
+
+        timer.totalSeconds = Math.max(timer.totalSeconds, timer.remainingSeconds);
+        this.saveState();
+        this.notify('timers-tick');
+        return true;
+    }
+
+    // Reset an active timer back to its original duration (keeping its running/paused state)
+    reset(timerId) {
+        const timer = this.timers.get(timerId);
+        if (!timer) return false;
+
+        const originalSeconds = (timer.initialHours || 0) * 3600
+            + (timer.initialMinutes || 0) * 60
+            + (timer.initialSeconds || 0);
+        const targetSeconds = originalSeconds > 0 ? originalSeconds : timer.totalSeconds;
+        if (targetSeconds <= 0) return false;
+
+        timer.totalSeconds = targetSeconds;
+        timer.remainingSeconds = targetSeconds;
+        if (timer.isPaused) {
+            timer.remainingMs = targetSeconds * 1000;
+        } else {
+            timer.endsAt = Date.now() + targetSeconds * 1000;
+        }
+
+        this.saveState();
+        this.notify('timers-tick');
+        return true;
+    }
+
     finish(timerId) {
         const timer = this.timers.get(timerId);
         if (!timer) return;
