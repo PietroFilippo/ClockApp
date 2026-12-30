@@ -121,6 +121,14 @@ export class AlarmManager {
         for (let minute = from; minute <= currentMinute; minute += MINUTE_MS) {
             if (this.checkMinute(new Date(minute))) changed = true;
         }
+        // Clear any skipped-occurrence flag that's already in the past (e.g. after long sleep)
+        this.alarms.forEach(alarm => {
+            if (alarm.skipOccurrence && (!Number.isFinite(alarm.skipAt) || alarm.skipAt < currentMinute)) {
+                delete alarm.skipOccurrence;
+                delete alarm.skipAt;
+                changed = true;
+            }
+        });
         if (this.checkSnoozes(now)) changed = true;
 
         localStorage.setItem(STORAGE_KEYS.ALARM_LAST_CHECK, String(currentMinute));
@@ -139,6 +147,15 @@ export class AlarmManager {
             const repeats = Array.isArray(alarm.repeat) && alarm.repeat.length > 0;
             if (repeats && !alarm.repeat.includes(day)) return;
             if (this.lastFired[alarm.id] === occurrence) return;
+
+            if (alarm.skipOccurrence === occurrence) {
+                delete alarm.skipOccurrence;
+                delete alarm.skipAt;
+                this.lastFired[alarm.id] = occurrence;
+                localStorage.setItem(STORAGE_KEYS.ALARM_LAST_FIRED, JSON.stringify(this.lastFired));
+                changed = true;
+                return;
+            }
 
             this.lastFired[alarm.id] = occurrence;
             localStorage.setItem(STORAGE_KEYS.ALARM_LAST_FIRED, JSON.stringify(this.lastFired));
@@ -244,7 +261,14 @@ export class AlarmManager {
             if ((data.time && data.time !== previous.time) || data.snoozeEnabled === false) {
                 this.clearSnooze(id);
             }
-            this.alarms[index] = { ...previous, ...data, label: data.label || '' };
+            const next = { ...previous, ...data, label: data.label || '' };
+            // Changing the schedule invalidates any pending skip
+            const repeatChanged = JSON.stringify(previous.repeat || []) !== JSON.stringify(next.repeat || []);
+            if (next.time !== previous.time || repeatChanged) {
+                delete next.skipOccurrence;
+                delete next.skipAt;
+            }
+            this.alarms[index] = next;
             this.saveAlarms();
         }
     }
@@ -253,10 +277,64 @@ export class AlarmManager {
         const alarm = this.alarms.find(a => a.id === id);
         if (alarm) {
             alarm.enabled = !alarm.enabled;
-            // Switching an alarm off also cancels its pending snooze
-            if (!alarm.enabled) this.clearSnooze(id);
+            // Switching an alarm off also cancels its pending snooze or skip
+            if (!alarm.enabled) {
+                this.clearSnooze(id);
+                delete alarm.skipOccurrence;
+                delete alarm.skipAt;
+            }
             this.saveAlarms();
         }
+    }
+
+    getNextRingDate(alarm, now = new Date(), { ignoreSkip = false } = {}) {
+        if (!alarm || !alarm.enabled || typeof alarm.time !== 'string') return null;
+        const [hours, minutes] = alarm.time.split(':').map(Number);
+        if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
+
+        const repeats = Array.isArray(alarm.repeat) && alarm.repeat.length > 0;
+        const nowMs = now.getTime();
+
+        for (let offset = 0; offset < 15; offset++) {
+            const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, hours, minutes, 0, 0);
+            if (candidate.getTime() <= nowMs) continue;
+            if (repeats && !alarm.repeat.includes(candidate.getDay())) continue;
+            const occ = `${candidate.toDateString()} ${alarm.time}`;
+            if (!ignoreSkip && alarm.skipOccurrence === occ) continue;
+            return candidate;
+        }
+        return null;
+    }
+
+    skipNextOccurrence(id) {
+        const alarm = this.alarms.find(a => a.id === id);
+        if (!alarm || !alarm.enabled || !Array.isArray(alarm.repeat) || alarm.repeat.length === 0) return;
+
+        const next = this.getNextRingDate(alarm, new Date(), { ignoreSkip: true });
+        if (!next) return;
+        alarm.skipOccurrence = `${next.toDateString()} ${alarm.time}`;
+        alarm.skipAt = next.getTime();
+        this.saveAlarms();
+    }
+
+    cancelSkip(id) {
+        const alarm = this.alarms.find(a => a.id === id);
+        if (!alarm || !alarm.skipOccurrence) return;
+        delete alarm.skipOccurrence;
+        delete alarm.skipAt;
+        this.saveAlarms();
+    }
+
+    duplicateAlarm(id) {
+        const alarm = this.alarms.find(a => a.id === id);
+        if (!alarm) return;
+        const { skipOccurrence, skipAt, ...rest } = alarm;
+        this.alarms.push({
+            ...rest,
+            repeat: Array.isArray(alarm.repeat) ? [...alarm.repeat] : [],
+            id: Date.now()
+        });
+        this.saveAlarms();
     }
 
     deleteAlarm(id) {
@@ -282,6 +360,11 @@ export class AlarmManager {
         return Object.fromEntries(
             Object.entries(this.snoozedAlarms).map(([id, dueAt]) => [id, formatClockString(new Date(dueAt))])
         );
+    }
+
+    // alarm id -> raw timestamp (ms) when the snooze ends, for live countdowns
+    getSnoozedTimestamps() {
+        return { ...this.snoozedAlarms };
     }
 }
 

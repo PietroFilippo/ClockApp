@@ -7,7 +7,38 @@ import { openSoundPicker } from '../utils/SoundPicker.js';
 import { openSoundSettingsModal } from '../utils/SoundSettingsModal.js';
 import { contextMenu } from '../utils/contextMenu.js';
 import { SwipeToDelete } from '../utils/SwipeToDelete.js';
-import { formatHHMMParts } from '../utils/time.js';
+import { formatHHMMParts, formatTime } from '../utils/time.js';
+
+function formatTimeUntil(targetDate, now = new Date()) {
+  const diffMs = targetDate.getTime() - now.getTime();
+  if (diffMs <= 0) return 'now';
+  if (diffMs < 60_000) return 'in < 1 min';
+
+  const totalMinutes = Math.floor(diffMs / 60_000);
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+
+  if (days > 0) {
+    return hours > 0 ? `in ${days}d ${hours} hr` : `in ${days}d`;
+  }
+  if (hours > 0) {
+    return minutes > 0 ? `in ${hours} hr ${minutes} min` : `in ${hours} hr`;
+  }
+  return `in ${minutes} min`;
+}
+
+function formatSkippedDay(skipAt) {
+  if (!Number.isFinite(skipAt)) return 'next';
+  const d = new Date(skipAt);
+  const today = new Date();
+  const dayDiff = Math.round(
+    (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86_400_000
+  );
+  if (dayDiff === 0) return 'today';
+  if (dayDiff === 1) return 'tomorrow';
+  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()];
+}
 
 export function Alarm() {
   const container = document.createElement('div');
@@ -15,6 +46,7 @@ export function Alarm() {
 
   let isEditing = false;
   let ignoreNextUpdate = false;
+  let toggleRefreshTimeout = null;
   let selectedAlarms = new Set();
 
   initDelegatedListeners();
@@ -72,16 +104,29 @@ export function Alarm() {
     if (cancelBtn) cancelBtn.style.display = isEditing ? '' : 'none';
   }
 
-  function buildAlarmItemHTML(alarm, snoozed) {
+  function buildAlarmItemHTML(alarm, snoozed, snoozeTimestamps) {
     const isSnoozing = snoozed[alarm.id];
+    const snoozeDueAt = snoozeTimestamps[alarm.id];
     let labelText = escapeHtml(alarm.label || 'Alarm');
     let htmlContent = labelText;
-    let snoozeText = '';
+    let statusLine = '';
+
+    if (alarm.repeat && alarm.repeat.length > 0 && !isSnoozing) {
+      htmlContent += `, <span style="font-size: 12px; color: var(--text-secondary);">${formatDays(alarm.repeat)}</span>`;
+    }
 
     if (isSnoozing) {
-      snoozeText = `<span style="color: var(--accent-orange); font-size: 12px; display: block; margin-top: 2px;">Snoozing until ${isSnoozing} <button class="cancel-snooze-btn" data-id="${alarm.id}" title="Cancel Snooze" style="background:none; border:none; color:var(--text-secondary); cursor:pointer;">✕</button></span>`;
-    } else if (alarm.repeat && alarm.repeat.length > 0) {
-      htmlContent += `, <span style="font-size: 12px; color: var(--text-secondary);">${formatDays(alarm.repeat)}</span>`;
+      const remSec = Math.max(0, Math.ceil(((snoozeDueAt || Date.now()) - Date.now()) / 1000));
+      statusLine = `<span class="alarm-status alarm-snooze-line" data-alarm-id="${alarm.id}">Snoozing · <span class="snooze-remaining">${formatTime(remSec)}</span> left (until ${isSnoozing}) <button type="button" class="cancel-snooze-btn" data-id="${alarm.id}" title="Cancel Snooze" aria-label="Cancel snooze">✕</button></span>`;
+    } else if (alarm.enabled) {
+      const nextRing = alarmManager.getNextRingDate(alarm);
+      const nextText = nextRing ? formatTimeUntil(nextRing) : '';
+      if (alarm.skipOccurrence) {
+        const skippedLabel = formatSkippedDay(alarm.skipAt);
+        statusLine = `<span class="alarm-status alarm-skip-line" data-alarm-id="${alarm.id}">Skipping ${skippedLabel}${nextText ? ` · next <span class="alarm-countdown-val">${nextText}</span>` : ''} <button type="button" class="cancel-skip-btn" data-id="${alarm.id}">Undo</button></span>`;
+      } else if (nextText) {
+        statusLine = `<span class="alarm-status alarm-countdown-line" data-alarm-id="${alarm.id}">Rings <span class="alarm-countdown-val">${nextText}</span></span>`;
+      }
     }
 
     const titleText = labelText + (alarm.repeat && alarm.repeat.length > 0 ? `, ${formatDays(alarm.repeat)}` : '');
@@ -97,7 +142,7 @@ export function Alarm() {
             <div class="alarm-info" data-id="${alarm.id}" style="padding-left: ${isEditing ? '40px' : '0'}; transition: padding 0.3s; cursor: pointer; width: 100%;">
               <span class="alarm-time ${!alarm.enabled ? 'disabled' : ''}">${displayTime}${periodHtml}</span>
               <span class="alarm-label" title="${titleText}">${htmlContent}</span>
-              ${snoozeText}
+              ${statusLine}
             </div>
             
             ${!isEditing ? `
@@ -118,6 +163,7 @@ export function Alarm() {
 
     const alarms = alarmManager.getAlarms();
     const snoozed = alarmManager.getSnoozedAlarms();
+    const snoozeTimestamps = alarmManager.getSnoozedTimestamps();
     alarms.sort((a, b) => a.time.localeCompare(b.time));
 
     // Update edit-mode class
@@ -157,7 +203,7 @@ export function Alarm() {
     let previousNode = null;
     for (const alarm of alarms) {
       const existingEl = existingItems.get(alarm.id);
-      const newHTML = buildAlarmItemHTML(alarm, snoozed);
+      const newHTML = buildAlarmItemHTML(alarm, snoozed, snoozeTimestamps);
 
       if (existingEl) {
         // Update the content if it changed
@@ -274,8 +320,8 @@ export function Alarm() {
         e.stopPropagation();
         const id = Number(target.dataset.id);
 
-        // Skip the re-render so the switch can animate, unless there's a "Snoozing until" line to remove
-        ignoreNextUpdate = !(id in alarmManager.getSnoozedAlarms());
+        // Let the switch animate, then refresh the countdown / snooze status line smoothly
+        ignoreNextUpdate = true;
         alarmManager.toggleAlarm(id);
 
         // Granular UI update
@@ -284,6 +330,8 @@ export function Alarm() {
         if (timeDisplay) {
           timeDisplay.classList.toggle('disabled', !target.checked);
         }
+        clearTimeout(toggleRefreshTimeout);
+        toggleRefreshTimeout = setTimeout(() => render(), 220);
         return;
       }
 
@@ -293,6 +341,16 @@ export function Alarm() {
         const btn = target.closest('.cancel-snooze-btn');
         const id = Number(btn.dataset.id);
         alarmManager.cancelSnooze(id);
+        render();
+        return;
+      }
+
+      // Undo Skip Next Occurrence
+      if (target.closest('.cancel-skip-btn')) {
+        e.stopPropagation();
+        const btn = target.closest('.cancel-skip-btn');
+        const id = Number(btn.dataset.id);
+        alarmManager.cancelSkip(id);
         render();
         return;
       }
@@ -324,18 +382,42 @@ export function Alarm() {
         const id = Number(alarmInfo.dataset.id);
         const alarm = alarmManager.getAlarms().find(a => a.id === id);
 
-        contextMenu.show(e.clientX, e.clientY, [
+        const menuItems = [
           {
             label: 'Edit',
             primary: true,
             action: () => openAlarmModal(id)
+          }
+        ];
+
+        const isRepeating = alarm && Array.isArray(alarm.repeat) && alarm.repeat.length > 0;
+        if (alarm && alarm.enabled && isRepeating) {
+          if (alarm.skipOccurrence) {
+            menuItems.push({
+              label: 'Undo skip',
+              action: () => alarmManager.cancelSkip(id)
+            });
+          } else {
+            menuItems.push({
+              label: 'Skip next',
+              action: () => alarmManager.skipNextOccurrence(id)
+            });
+          }
+        }
+
+        menuItems.push(
+          {
+            label: 'Duplicate',
+            action: () => alarmManager.duplicateAlarm(id)
           },
           {
             label: 'Delete',
             danger: true,
             action: () => confirmAndDelete(id, alarm)
           }
-        ]);
+        );
+
+        contextMenu.show(e.clientX, e.clientY, menuItems);
       }
     });
   }
@@ -518,13 +600,45 @@ export function Alarm() {
     render();
   }
 
+  // Keep snooze and "Rings in..." countdowns live without rebuilding alarm rows
+  function updateCountdowns() {
+    const now = new Date();
+    const nowMs = now.getTime();
+    const alarms = alarmManager.getAlarms();
+    const snoozeTimestamps = alarmManager.getSnoozedTimestamps();
+
+    container.querySelectorAll('.alarm-snooze-line').forEach(el => {
+      const id = Number(el.dataset.alarmId);
+      const dueAt = snoozeTimestamps[id];
+      const span = el.querySelector('.snooze-remaining');
+      if (span && Number.isFinite(dueAt)) {
+        const remSec = Math.max(0, Math.ceil((dueAt - nowMs) / 1000));
+        const text = formatTime(remSec);
+        if (span.textContent !== text) span.textContent = text;
+      }
+    });
+
+    container.querySelectorAll('.alarm-countdown-line, .alarm-skip-line').forEach(el => {
+      const id = Number(el.dataset.alarmId);
+      const alarm = alarms.find(a => a.id === id);
+      const span = el.querySelector('.alarm-countdown-val');
+      if (!alarm || !span) return;
+      const nextRing = alarmManager.getNextRingDate(alarm, now);
+      const text = nextRing ? formatTimeUntil(nextRing, now) : '';
+      if (span.textContent !== text) span.textContent = text;
+    });
+  }
+
   document.addEventListener('alarms-updated', onAlarmsUpdated);
 
   render();
+  const countdownInterval = setInterval(updateCountdowns, 1000);
 
   return {
     element: container,
     cleanup: () => {
+      clearInterval(countdownInterval);
+      clearTimeout(toggleRefreshTimeout);
       document.removeEventListener('alarms-updated', onAlarmsUpdated);
       swipe.destroy();
     }

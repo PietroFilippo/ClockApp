@@ -55,6 +55,41 @@
     display: block;
 }
 
+.alarm-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    margin-top: 3px;
+    font-variant-numeric: tabular-nums;
+}
+
+.alarm-countdown-line {
+    color: var(--text-tertiary);
+}
+
+.alarm-snooze-line,
+.alarm-skip-line {
+    color: var(--accent-orange);
+}
+
+.cancel-snooze-btn,
+.cancel-skip-btn {
+    background: rgba(255, 255, 255, 0.08);
+    border: none;
+    border-radius: 6px;
+    color: var(--text-primary);
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 11px;
+    padding: 2px 7px;
+}
+
+.cancel-snooze-btn:hover,
+.cancel-skip-btn:hover {
+    background: rgba(255, 255, 255, 0.16);
+}
+
 .delete-btn {
     background: none;
     border: none;
