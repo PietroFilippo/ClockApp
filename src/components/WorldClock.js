@@ -6,7 +6,7 @@ import { contextMenu } from '../utils/contextMenu.js';
 import { STORAGE_KEYS } from '../utils/constants.js';
 import { loadJSON } from '../utils/storage.js';
 import { SwipeToDelete } from '../utils/SwipeToDelete.js';
-import { formatClockParts } from '../utils/time.js';
+import { formatClockParts, formatClockString } from '../utils/time.js';
 
 export function WorldClock() {
     const container = document.createElement('div');
@@ -19,6 +19,8 @@ export function WorldClock() {
     let isEditing = false;
     let draggedItemIndex = null;
     let selectedClocks = new Set();
+    let showScrubber = false;
+    let scrubOffsetMinutes = 0; // minutes offset from now while comparing times
 
     initDelegatedListeners();
 
@@ -36,6 +38,12 @@ export function WorldClock() {
         isDisabled: () => isEditing
     });
 
+    function getReferenceDate() {
+        return scrubOffsetMinutes === 0
+            ? new Date()
+            : new Date(Date.now() + scrubOffsetMinutes * 60_000);
+    }
+
     function renderClocks() {
         // Create the static structure only once
         if (!container.querySelector('.header')) {
@@ -45,17 +53,91 @@ export function WorldClock() {
             <h1>World Clock</h1>
             <div class="add-btn-container">
               <button class="header-btn" id="cancel-edit-clock-btn" style="display: none;">Cancel</button>
+              <button class="header-btn" id="compare-clock-btn" title="Compare times across cities">Compare</button>
               <button class="header-icon-btn" id="add-clock-btn" title="Add city" aria-label="Add city"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
             </div>
           </div>
+          <div id="world-clock-scrubber" class="world-clock-scrubber" style="display: none;"></div>
           <div class="clock-list"></div>
         `;
         }
 
         // Update header
         updateHeaderState();
+        renderScrubber();
         // Update the list of clocks
         updateClockList();
+    }
+
+    function formatScrubOffset(minutes) {
+        if (minutes === 0) return 'Live';
+        const sign = minutes > 0 ? '+' : '−';
+        const abs = Math.abs(minutes);
+        const h = Math.floor(abs / 60);
+        const m = abs % 60;
+        if (h > 0 && m > 0) return `${sign}${h}h ${m}m`;
+        if (h > 0) return `${sign}${h}h`;
+        return `${sign}${m}m`;
+    }
+
+    function renderScrubber() {
+        const el = container.querySelector('#world-clock-scrubber');
+        if (!el) return;
+
+        if (!showScrubber || isEditing) {
+            el.style.display = 'none';
+            return;
+        }
+
+        el.style.display = '';
+        const refDate = getReferenceDate();
+        const refTime = formatClockString(refDate);
+        const offsetText = formatScrubOffset(scrubOffsetMinutes);
+
+        if (!el.querySelector('#clock-scrub-range')) {
+            el.innerHTML = `
+              <div class="scrubber-top">
+                <span class="scrubber-status">
+                  <span class="scrubber-local-label">Local: <strong id="scrubber-local-time">${refTime}</strong></span>
+                  <span class="scrubber-offset-pill ${scrubOffsetMinutes !== 0 ? 'shifted' : ''}" id="scrubber-offset-pill">${offsetText}</span>
+                </span>
+                <button type="button" class="scrubber-reset-btn" id="scrubber-reset-btn" ${scrubOffsetMinutes === 0 ? 'disabled' : ''}>Now</button>
+              </div>
+              <input type="range" id="clock-scrub-range" class="scrubber-range" min="-720" max="720" step="15" value="${scrubOffsetMinutes}" aria-label="Compare time offset in minutes">
+              <div class="scrubber-ticks" aria-hidden="true">
+                <span>−12h</span><span>−6h</span><span>Now</span><span>+6h</span><span>+12h</span>
+              </div>
+            `;
+
+            const range = el.querySelector('#clock-scrub-range');
+            range.oninput = (e) => {
+                scrubOffsetMinutes = Number(e.target.value) || 0;
+                updateScrubberReadout();
+                updateTimes();
+            };
+            el.querySelector('#scrubber-reset-btn').onclick = () => {
+                scrubOffsetMinutes = 0;
+                range.value = '0';
+                updateScrubberReadout();
+                updateTimes();
+            };
+        } else {
+            updateScrubberReadout();
+        }
+    }
+
+    function updateScrubberReadout() {
+        const el = container.querySelector('#world-clock-scrubber');
+        if (!el || el.style.display === 'none') return;
+        const timeEl = el.querySelector('#scrubber-local-time');
+        const pillEl = el.querySelector('#scrubber-offset-pill');
+        const resetBtn = el.querySelector('#scrubber-reset-btn');
+        if (timeEl) timeEl.textContent = formatClockString(getReferenceDate());
+        if (pillEl) {
+            pillEl.textContent = formatScrubOffset(scrubOffsetMinutes);
+            pillEl.classList.toggle('shifted', scrubOffsetMinutes !== 0);
+        }
+        if (resetBtn) resetBtn.disabled = scrubOffsetMinutes === 0;
     }
 
     function updateHeaderState() {
@@ -71,8 +153,13 @@ export function WorldClock() {
         }
 
         const addBtn = container.querySelector('#add-clock-btn');
+        const compareBtn = container.querySelector('#compare-clock-btn');
         const cancelBtn = container.querySelector('#cancel-edit-clock-btn');
         if (addBtn) addBtn.style.display = isEditing ? 'none' : '';
+        if (compareBtn) {
+            compareBtn.style.display = isEditing ? 'none' : '';
+            compareBtn.textContent = showScrubber ? 'Done' : 'Compare';
+        }
         if (cancelBtn) cancelBtn.style.display = isEditing ? '' : 'none';
     }
 
@@ -150,12 +237,69 @@ export function WorldClock() {
     }
 
     // "GMT+5:30", "GMT-3" or "GMT"
-    function getGMTOffset(timezone) {
+    function getGMTOffset(timezone, date = new Date()) {
         try {
-            const str = new Date().toLocaleTimeString('en-US', { timeZone: timezone, timeZoneName: 'shortOffset', hour12: false });
+            const str = date.toLocaleTimeString('en-US', { timeZone: timezone, timeZoneName: 'shortOffset', hour12: false });
             return str.split(' ').pop();
         } catch (e) {
             return '';
+        }
+    }
+
+    // Relative calendar day ("Today"/"Tomorrow"/"Yesterday"), hour diff ("+3HRS", "+8h 30m"), and daytime flag
+    function getRelativeCityMeta(timezone, refDate = new Date()) {
+        try {
+            const parts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: timezone,
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                hourCycle: 'h23'
+            }).formatToParts(refDate);
+
+            const pick = (type) => Number(parts.find(p => p.type === type)?.value);
+            const cityY = pick('year');
+            const cityM = pick('month');
+            const cityD = pick('day');
+            const cityH = pick('hour');
+            const cityMin = pick('minute');
+
+            const localDayUTC = Date.UTC(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
+            const cityDayUTC = Date.UTC(cityY, cityM - 1, cityD);
+            const dayDiff = Math.round((cityDayUTC - localDayUTC) / 86_400_000);
+            const dayLabel = dayDiff === 0
+                ? 'Today'
+                : (dayDiff === 1 ? 'Tomorrow' : (dayDiff === -1 ? 'Yesterday' : `${dayDiff > 0 ? '+' : ''}${dayDiff}d`));
+
+            const cityWallUTC = Date.UTC(cityY, cityM - 1, cityD, cityH, cityMin);
+            const localWallUTC = Date.UTC(refDate.getFullYear(), refDate.getMonth(), refDate.getDate(), refDate.getHours(), refDate.getMinutes());
+            const diffMin = Math.round((cityWallUTC - localWallUTC) / 60_000);
+
+            let offsetLabel;
+            if (diffMin === 0) {
+                offsetLabel = '+0HRS';
+            } else {
+                const sign = diffMin > 0 ? '+' : '-';
+                const absMin = Math.abs(diffMin);
+                const h = Math.floor(absMin / 60);
+                const m = absMin % 60;
+                if (m === 0) {
+                    offsetLabel = `${sign}${h}${h === 1 ? 'HR' : 'HRS'}`;
+                } else if (h === 0) {
+                    offsetLabel = `${sign}${m}m`;
+                } else {
+                    offsetLabel = `${sign}${h}h ${m}m`;
+                }
+            }
+
+            return {
+                relativeText: `${dayLabel}, ${offsetLabel}`,
+                isDay: cityH >= 6 && cityH < 18
+            };
+        } catch (e) {
+            return { relativeText: '', isDay: true };
         }
     }
 
@@ -167,16 +311,22 @@ export function WorldClock() {
     }
 
     function createClockHTML(clock, index) {
+        const refDate = getReferenceDate();
+        const { relativeText, isDay } = getRelativeCityMeta(clock.timezone, refDate);
+        const dayIcon = isDay ? '☀️' : '🌙';
+        const dayTitle = isDay ? 'Daytime' : 'Nighttime';
+
         return `
       <div class="clock-card swipe-container ${selectedClocks.has(index) ? 'selected' : ''}" data-index="${index}" draggable="${isEditing}">
         <div class="swipe-content">
           <button class="delete-clock-btn" data-index="${index}">−</button>
           <div class="clock-card-inner">
               <div class="clock-info">
-              <span class="clock-label">${escapeHtml(clock.label)}</span>
-              <span class="clock-timezone">${escapeHtml(clock.country || clock.timezone)} <span style="opacity: 0.6; font-size: 0.9em; margin-left: 5px;">${getGMTOffset(clock.timezone)}</span></span>
+                <span class="clock-relative"><span class="clock-relative-text">${relativeText}</span><span class="clock-day-icon" title="${dayTitle}" aria-label="${dayTitle}">${dayIcon}</span></span>
+                <span class="clock-label">${escapeHtml(clock.label)}</span>
+                <span class="clock-timezone">${escapeHtml(clock.country || clock.timezone)} <span class="clock-gmt">${getGMTOffset(clock.timezone, refDate)}</span></span>
               </div>
-              <div class="clock-time">${formatClockTimeHTML(clock.timezone)}</div>
+              <div class="clock-time">${formatClockTimeHTML(clock.timezone, refDate)}</div>
           </div>
           ${isEditing ? `<input type="checkbox" class="select-checkbox" data-index="${index}" ${selectedClocks.has(index) ? 'checked' : ''} style="margin-left:12px;">` : ''}
           ${isEditing ? `<div class="drag-handle" draggable="true">≡</div>` : ''}
@@ -193,6 +343,13 @@ export function WorldClock() {
             // Header Buttons
             if (target.closest('#add-clock-btn')) {
                 openCitySearch();
+                return;
+            }
+
+            if (target.closest('#compare-clock-btn')) {
+                showScrubber = !showScrubber;
+                if (!showScrubber) scrubOffsetMinutes = 0;
+                renderClocks();
                 return;
             }
 
@@ -263,6 +420,11 @@ export function WorldClock() {
                 if (!clock) return;
 
                 contextMenu.show(e.clientX, e.clientY, [
+                    {
+                        label: 'Rename',
+                        primary: true,
+                        action: () => openRenameModal(index)
+                    },
                     {
                         label: 'Delete',
                         danger: true,
@@ -365,13 +527,66 @@ export function WorldClock() {
         renderClocks();
     }
 
+    function openRenameModal(index) {
+        const clock = clocks[index];
+        if (!clock) return;
+
+        const overlay = showModal({
+            title: 'Rename Clock',
+            content: `
+              <div class="modal-section">
+                <div class="modal-row">
+                  <span>Label</span>
+                  <input type="text" id="rename-clock-input" value="${escapeHtml(clock.label)}" placeholder="${escapeHtml(clock.timezone)}" maxlength="60">
+                </div>
+              </div>
+            `,
+            onSave: (ov) => {
+                const newLabel = ov.querySelector('#rename-clock-input').value.trim();
+                if (!newLabel) return false;
+                clocks[index].label = newLabel;
+                saveClocks();
+                renderClocks();
+            }
+        });
+        const input = overlay.querySelector('#rename-clock-input');
+        if (input) {
+            input.focus();
+            input.select();
+        }
+    }
+
     function updateTimes() {
         // Pause updates during drag to avoid visual glitches
         if (draggedItemIndex !== null) return;
 
-        container.querySelectorAll('.clock-time').forEach((el, index) => {
-            const html = formatClockTimeHTML(clocks[index].timezone);
-            if (el.innerHTML !== html) el.innerHTML = html;
+        const refDate = getReferenceDate();
+        updateScrubberReadout();
+
+        container.querySelectorAll('.clock-card').forEach((card, index) => {
+            const clock = clocks[index];
+            if (!clock) return;
+
+            const timeEl = card.querySelector('.clock-time');
+            const html = formatClockTimeHTML(clock.timezone, refDate);
+            if (timeEl && timeEl.innerHTML !== html) timeEl.innerHTML = html;
+
+            const { relativeText, isDay } = getRelativeCityMeta(clock.timezone, refDate);
+            const relEl = card.querySelector('.clock-relative-text');
+            if (relEl && relEl.textContent !== relativeText) relEl.textContent = relativeText;
+
+            const iconEl = card.querySelector('.clock-day-icon');
+            const icon = isDay ? '☀️' : '🌙';
+            if (iconEl && iconEl.textContent !== icon) {
+                iconEl.textContent = icon;
+                const title = isDay ? 'Daytime' : 'Nighttime';
+                iconEl.title = title;
+                iconEl.setAttribute('aria-label', title);
+            }
+
+            const gmtEl = card.querySelector('.clock-gmt');
+            const gmt = getGMTOffset(clock.timezone, refDate);
+            if (gmtEl && gmtEl.textContent !== gmt) gmtEl.textContent = gmt;
         });
     }
 

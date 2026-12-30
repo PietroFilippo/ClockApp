@@ -18,16 +18,119 @@
 .clock-info {
     display: flex;
     flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.clock-relative {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.clock-day-icon {
+    font-size: 12px;
+    line-height: 1;
 }
 
 .clock-label {
-    font-size: 16px;
+    font-size: 20px;
     font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .clock-timezone {
     font-size: 12px;
     color: var(--text-secondary);
+}
+
+.clock-gmt {
+    opacity: 0.7;
+    font-size: 0.9em;
+    margin-left: 5px;
+}
+
+/* Time comparison scrubber */
+.world-clock-scrubber {
+    background: var(--surface-overlay);
+    border-radius: var(--radius-xl);
+    padding: 12px 15px;
+    margin-bottom: 14px;
+}
+
+.scrubber-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+.scrubber-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.scrubber-status strong {
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.scrubber-offset-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 10px;
+    background: var(--surface-raised);
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+}
+
+.scrubber-offset-pill.shifted {
+    background: var(--accent-orange-dim);
+    color: var(--accent-orange);
+}
+
+.scrubber-reset-btn {
+    background: var(--surface-raised);
+    color: var(--accent-orange);
+    border: none;
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.scrubber-reset-btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+}
+
+.scrubber-reset-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.scrubber-range {
+    width: 100%;
+    accent-color: var(--accent-orange);
+    cursor: pointer;
+}
+
+.scrubber-ticks {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-top: 2px;
 }
 
 .clock-time {
