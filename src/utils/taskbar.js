@@ -1,6 +1,7 @@
-// Shows the active countdown (or the running stopwatch) in the window title and on the taskbar button,
-// so it can be read while the app is minimized
+// Shows the active countdown (timer, interval, or running stopwatch) in the window title and on the
+// taskbar button, so it can be read while the app is minimized
 import { timerManager } from '../modules/TimerManager.js';
+import { intervalTimerManager } from '../modules/IntervalTimerManager.js';
 import { stopwatchManager } from '../modules/StopwatchManager.js';
 import { formatTime } from './time.js';
 
@@ -18,7 +19,7 @@ function show(title, progress = NO_PROGRESS) {
 }
 
 function update() {
-    // Timers already announce every second; a running stopwatch doesn't, so it needs its own tick
+    // Timers and intervals already announce every second; a running stopwatch doesn't, so it needs its own tick
     if (stopwatchManager.isRunning && !stopwatchTicker) {
         stopwatchTicker = setInterval(update, 1000);
     } else if (!stopwatchManager.isRunning && stopwatchTicker) {
@@ -27,12 +28,21 @@ function update() {
     }
 
     const running = timerManager.getAllTimers().filter(t => t.isRunning && !t.isPaused);
+    const intervalState = intervalTimerManager.getState();
+
     if (running.length > 0) {
         // The timer closest to finishing takes priority over the others and over the stopwatch
         const nearest = running.reduce((a, b) => (a.remainingSeconds < b.remainingSeconds ? a : b));
         const label = nearest.label ? ` — ${nearest.label}` : '';
         // The bar fills up as time passes
         show(`⏱ ${formatTime(nearest.remainingSeconds)}${label}`, 1 - nearest.remainingSeconds / nearest.totalSeconds);
+    } else if (intervalState.isRunning && !intervalState.isPaused) {
+        const stepLabel = intervalState.currentStepLabel || `Step ${intervalState.currentStepIndex + 1}`;
+        const stepPos = `(${intervalState.currentStepIndex + 1}/${intervalState.totalStepsCount})`;
+        const progress = intervalState.totalSecondsCurrentStep > 0
+            ? 1 - intervalState.remainingSeconds / intervalState.totalSecondsCurrentStep
+            : NO_PROGRESS;
+        show(`⏱ ${formatTime(intervalState.remainingSeconds)} — ${stepLabel} ${stepPos}`, progress);
     } else if (stopwatchManager.isRunning) {
         show(`⏱ ${formatTime(Math.floor(stopwatchManager.getElapsed() / 1000))}`);
     } else {
@@ -41,7 +51,10 @@ function update() {
 }
 
 export function initTaskbar() {
-    ['timers-tick', 'timer-added', 'timer-removed', 'timer-finished', 'stopwatch-update']
-        .forEach(event => document.addEventListener(event, update));
+    [
+        'timers-tick', 'timer-added', 'timer-removed', 'timer-finished',
+        'interval-timer-updated', 'interval-timer-finished',
+        'stopwatch-update'
+    ].forEach(event => document.addEventListener(event, update));
     update();
 }

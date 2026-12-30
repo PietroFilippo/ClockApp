@@ -12,6 +12,109 @@ import { SwipeToDelete } from '../utils/SwipeToDelete.js';
 import { intervalTimerManager } from '../modules/IntervalTimerManager.js';
 import { formatTime, attachTimeInputValidation } from '../utils/time.js';
 
+const ROUND_OPTIONS = [
+    [1, '1× (Once)'],
+    [2, '2×'],
+    [3, '3×'],
+    [4, '4×'],
+    [5, '5×'],
+    [6, '6×'],
+    [8, '8×'],
+    [10, '10×'],
+    [0, 'Loop (∞)']
+];
+
+function formatRoundsSummary(steps, rounds = 1) {
+    const stepCount = steps.length;
+    const stepLabel = `${stepCount} step${stepCount !== 1 ? 's' : ''}`;
+    const cycleSecs = intervalTimerManager.getTotalTime(steps);
+    if (rounds === 0) return `${stepLabel}, ${formatTime(cycleSecs)} / round · ∞`;
+    if (rounds > 1) return `${stepLabel} × ${rounds}, ${formatTime(cycleSecs * rounds)} total`;
+    return `${stepLabel}, ${formatTime(cycleSecs)} total`;
+}
+
+function renderRoundsOptionsHTML(selectedRounds = 1) {
+    const normalized = Number.isInteger(selectedRounds) && selectedRounds >= 0 ? selectedRounds : 1;
+    const hasPreset = ROUND_OPTIONS.some(([val]) => val === normalized);
+    const options = hasPreset ? ROUND_OPTIONS : [...ROUND_OPTIONS, [normalized, `${normalized}×`]];
+    return options.map(([val, label]) =>
+        `<option value="${val}" ${normalized === val ? 'selected' : ''}>${label}</option>`
+    ).join('');
+}
+
+// Inline H:M:S editor for a step's duration (used in both draft list and Edit Interval modal)
+function attachInlineStepTimeEditors(rootEl, stepsArray, onCommit) {
+    rootEl.querySelectorAll('.interval-step-time-editable').forEach(timeEl => {
+        timeEl.onclick = (e) => {
+            e.stopPropagation();
+            const idx = parseInt(timeEl.dataset.idx ?? timeEl.dataset.stepIndex);
+            const step = stepsArray[idx];
+            if (!step) return;
+
+            const editor = document.createElement('div');
+            editor.className = 'interval-step-time-editor';
+            editor.innerHTML = `
+                <input type="number" class="step-time-part" data-part="h" min="0" max="23" value="${step.hours || 0}" aria-label="Hours">
+                <span>:</span>
+                <input type="number" class="step-time-part" data-part="m" min="0" max="59" value="${step.minutes || 0}" aria-label="Minutes">
+                <span>:</span>
+                <input type="number" class="step-time-part" data-part="s" min="0" max="59" value="${step.seconds || 0}" aria-label="Seconds">
+                <button type="button" class="step-time-ok" title="Save time" aria-label="Save time">✓</button>
+            `;
+            timeEl.replaceWith(editor);
+
+            const hIn = editor.querySelector('[data-part="h"]');
+            const mIn = editor.querySelector('[data-part="m"]');
+            const sIn = editor.querySelector('[data-part="s"]');
+            attachTimeInputValidation(hIn, 23, { maxDigits: 2 });
+            attachTimeInputValidation(mIn, 59, { maxDigits: 2 });
+            attachTimeInputValidation(sIn, 59, { maxDigits: 2 });
+
+            let finished = false;
+            const commit = (cancel = false) => {
+                if (finished) return;
+                finished = true;
+                if (!cancel) {
+                    const h = Number(hIn.value) || 0;
+                    const m = Number(mIn.value) || 0;
+                    const s = Number(sIn.value) || 0;
+                    if (h * 3600 + m * 60 + s > 0) {
+                        step.hours = h;
+                        step.minutes = m;
+                        step.seconds = s;
+                    }
+                }
+                onCommit();
+            };
+
+            editor.querySelector('.step-time-ok').onclick = (ev) => {
+                ev.stopPropagation();
+                commit(false);
+            };
+            editor.addEventListener('focusout', () => {
+                // Defer slightly so moving focus between H, M, S, and ✓ stays inside the editor
+                setTimeout(() => {
+                    if (!editor.contains(document.activeElement)) commit(false);
+                }, 0);
+            });
+            editor.addEventListener('keydown', (ev) => {
+                if (ev.key === 'Enter') {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    commit(false);
+                } else if (ev.key === 'Escape') {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    commit(true);
+                }
+            });
+
+            mIn.focus();
+            mIn.select();
+        };
+    });
+}
+
 export function Interval() {
     const container = document.createElement('div');
     container.className = 'view-container';
@@ -30,6 +133,7 @@ export function Interval() {
     let draftPickerMinutes = 5;
     let draftPickerSeconds = 0;
     let draftLabel = '';
+    let draftRounds = 1;
 
     function loadDraft() {
         const state = loadJSON(STORAGE_KEYS.INTERVAL_DRAFT_STATE, null, isPlainObject);
@@ -39,6 +143,7 @@ export function Interval() {
         draftPickerMinutes = Number(state.minutes ?? 5);
         draftPickerSeconds = Number(state.seconds ?? 0);
         draftLabel = state.label || '';
+        draftRounds = Number.isInteger(state.rounds) && state.rounds >= 0 ? state.rounds : 1;
     }
 
     function saveDraft() {
@@ -47,7 +152,8 @@ export function Interval() {
             hours: draftPickerHours,
             minutes: draftPickerMinutes,
             seconds: draftPickerSeconds,
-            label: draftLabel
+            label: draftLabel,
+            rounds: draftRounds
         };
         localStorage.setItem(STORAGE_KEYS.INTERVAL_DRAFT_STATE, JSON.stringify(state));
     }
@@ -249,7 +355,7 @@ export function Interval() {
         const presets = intervalTimerManager.getPresets();
         const preset = presets.find(p => p.id === id);
         if (!preset) return;
-        intervalTimerManager.start(preset.steps, preset.soundId, preset.label, preset.id);
+        intervalTimerManager.start(preset.steps, preset.soundId, preset.label, preset.id, preset.rounds ?? 1);
     }
 
     async function confirmAndDeletePreset(id) {
@@ -269,6 +375,7 @@ export function Interval() {
         if (!preset) return;
 
         let editSteps = preset.steps.map(s => ({ ...s }));
+        let editRounds = Number.isInteger(preset.rounds) && preset.rounds >= 0 ? preset.rounds : 1;
 
         function renderEditSteps(overlay) {
             const listEl = overlay.querySelector('#modal-steps-list');
@@ -282,7 +389,7 @@ export function Interval() {
                         <span class="interval-step-number">${i + 1}</span>
                         <div class="interval-step-info">
                             <div class="interval-step-label interval-step-label-editable" data-idx="${i}" title="Click to rename">${escapeHtml(step.label || `Step ${i + 1}`)}</div>
-                            <div class="interval-step-time">${formatTime(totalSecs)}</div>
+                            <button type="button" class="interval-step-time interval-step-time-editable" data-idx="${i}" title="Click to edit duration">${formatTime(totalSecs)}</button>
                         </div>
                         <div class="interval-step-actions">
                             <button class="interval-step-action-btn modal-step-move-up" data-idx="${i}" title="Move up" ${i === 0 ? 'disabled' : ''}>▲</button>
@@ -296,9 +403,10 @@ export function Interval() {
             }).join('');
 
             if (totalEl) {
-                const totalSecs = intervalTimerManager.getTotalTime(editSteps);
-                totalEl.textContent = `${editSteps.length} step${editSteps.length !== 1 ? 's' : ''}, ${formatTime(totalSecs)} total`;
+                totalEl.textContent = formatRoundsSummary(editSteps, editRounds);
             }
+
+            attachInlineStepTimeEditors(listEl, editSteps, () => renderEditSteps(overlay));
 
             // Inline label editing
             listEl.querySelectorAll('.interval-step-label-editable').forEach(label => {
@@ -390,6 +498,12 @@ export function Interval() {
                   </button>
                   <input type="hidden" id="modal-sound-value" value="${preset.soundId}">
               </div>
+              <div class="modal-row">
+                  <span>Repeat</span>
+                  <select id="modal-interval-rounds" aria-label="Repeat rounds">
+                      ${renderRoundsOptionsHTML(editRounds)}
+                  </select>
+              </div>
           </div>
           <div class="modal-section interval-modal-section">
               <div class="interval-modal-section-head">
@@ -426,7 +540,7 @@ export function Interval() {
                 }
                 const name = overlay.querySelector('#modal-interval-name').value || 'Interval';
                 const soundId = overlay.querySelector('#modal-sound-value').value;
-                intervalTimerManager.updatePreset(id, { label: name, soundId, steps: editSteps });
+                intervalTimerManager.updatePreset(id, { label: name, soundId, steps: editSteps, rounds: editRounds });
                 render();
             }
         });
@@ -434,6 +548,14 @@ export function Interval() {
         if (!overlay) return;
 
         renderEditSteps(overlay);
+
+        const roundsSelect = overlay.querySelector('#modal-interval-rounds');
+        if (roundsSelect) {
+            roundsSelect.onchange = (e) => {
+                editRounds = Number(e.target.value);
+                renderEditSteps(overlay);
+            };
+        }
 
         const intervalNameInput = overlay.querySelector('#modal-interval-name');
         const intervalNameCounter = overlay.querySelector('#modal-interval-name-counter');
@@ -499,6 +621,7 @@ export function Interval() {
         openReplaceIntervalModal(newPreset, () => {
             draftSteps = [];
             draftLabel = '';
+            draftRounds = 1;
             saveDraft();
             render();
         });
@@ -574,6 +697,12 @@ export function Interval() {
               </button>
               <input type="hidden" id="interval-sound-value" value="${soundId}">
           </div>
+          <div class="modal-row">
+              <span>Repeat</span>
+              <select id="interval-rounds" aria-label="Repeat rounds">
+                  ${renderRoundsOptionsHTML(draftRounds)}
+              </select>
+          </div>
       </div>
 
       <div class="interval-draft-actions">
@@ -596,6 +725,15 @@ export function Interval() {
                     soundTrigger.textContent = audioManager.getSoundName(selectedId);
                     localStorage.setItem(STORAGE_KEYS.INTERVAL_SELECTED_SOUND, selectedId);
                 });
+            };
+        }
+
+        const roundsSelect = container.querySelector('#interval-rounds');
+        if (roundsSelect) {
+            roundsSelect.onchange = (e) => {
+                draftRounds = Number(e.target.value);
+                saveDraft();
+                renderDraftSteps();
             };
         }
 
@@ -662,9 +800,10 @@ export function Interval() {
             startIntervalBtn.onclick = () => {
                 if (draftSteps.length === 0) return;
                 const soundId = container.querySelector('#interval-sound-value').value;
-                intervalTimerManager.start(draftSteps, soundId, '');
+                intervalTimerManager.start(draftSteps, soundId, '', null, draftRounds);
                 draftSteps = [];
                 draftLabel = '';
+                draftRounds = 1;
                 saveDraft();
             };
         }
@@ -694,13 +833,15 @@ export function Interval() {
                         const presetData = {
                             label: name,
                             soundId,
-                            steps: [...draftSteps]
+                            steps: [...draftSteps],
+                            rounds: draftRounds
                         };
                         const result = intervalTimerManager.addPreset(presetData);
                         if (result.success) {
                             showAlert('Interval saved!', 'Success');
                             draftSteps = [];
                             draftLabel = '';
+                            draftRounds = 1;
                             saveDraft();
                             render();
                         } else {
@@ -730,6 +871,10 @@ export function Interval() {
     }
 
     function updatePickerView() {
+        const roundsSelect = container.querySelector('#interval-rounds');
+        if (roundsSelect && Number(roundsSelect.value) !== draftRounds) {
+            roundsSelect.value = String(draftRounds);
+        }
         renderDraftSteps();
         updatePresetsSection();
         updateHeaderState();
@@ -759,7 +904,7 @@ export function Interval() {
                     <span class="interval-step-number">${i + 1}</span>
                     <div class="interval-step-info">
                         <div class="interval-step-label interval-step-label-editable" data-step-index="${i}" title="Click to rename">${escapeHtml(step.label || `Step ${i + 1}`)}</div>
-                        <div class="interval-step-time">${formatTime(totalSecs)}</div>
+                        <button type="button" class="interval-step-time interval-step-time-editable" data-step-index="${i}" title="Click to edit duration">${formatTime(totalSecs)}</button>
                     </div>
                     <div class="interval-step-actions">
                         <button class="interval-step-action-btn draft-step-move-up" data-step-index="${i}" title="Move up" ${i === 0 ? 'disabled' : ''}>▲</button>
@@ -772,11 +917,9 @@ export function Interval() {
                     `;
         }).join('');
 
-        const totalSecs = intervalTimerManager.getTotalTime(draftSteps);
-
         recentsContainer.innerHTML = `
             <div class="recents-section">
-                <div class="interval-total-time" style="text-align: center; padding: 8px 0;">${draftSteps.length} step${draftSteps.length !== 1 ? 's' : ''}, ${formatTime(totalSecs)} total</div>
+                <div class="interval-total-time" style="text-align: center; padding: 8px 0;">${formatRoundsSummary(draftSteps, draftRounds)}</div>
                 <div class="alarm-list">
                     ${stepsHTML}
                 </div>
@@ -790,6 +933,11 @@ export function Interval() {
             labelInput.value = draftLabel;
             labelInput.placeholder = 'Step name';
         }
+
+        attachInlineStepTimeEditors(recentsContainer, draftSteps, () => {
+            saveDraft();
+            renderDraftSteps();
+        });
 
         // Inline label editing for draft steps
         recentsContainer.querySelectorAll('.interval-step-label-editable').forEach(label => {
@@ -915,8 +1063,7 @@ export function Interval() {
     }
 
     function renderPresetItem(preset) {
-        const totalSecs = intervalTimerManager.getTotalTime(preset.steps);
-        const stepCount = preset.steps.length;
+        const summary = formatRoundsSummary(preset.steps, preset.rounds ?? 1);
 
         return `
             <div class="alarm-item recent-item swipe-container ${selectedPresets.has(preset.id) ? 'selected' : ''}" style="position:relative;">
@@ -925,7 +1072,7 @@ export function Interval() {
                     <div class="alarm-info recent-item-info" data-id="${preset.id}" data-type="interval" style="padding-left: ${isEditing ? '40px' : '0'}; transition: padding 0.3s; cursor: pointer; width: 100%;">
                         <span class="alarm-time" style="font-size: 32px;">${escapeHtml(preset.label || 'Interval')}</span>
                         <span class="alarm-label">
-                            ${stepCount} step${stepCount !== 1 ? 's' : ''}, ${formatTime(totalSecs)} total
+                            ${summary}
                         </span>
                     </div>
                     ${!isEditing ? `
@@ -941,6 +1088,13 @@ export function Interval() {
         `;
     }
 
+    function formatRunningCounter(state) {
+        const base = `Step ${state.currentStepIndex + 1} of ${state.totalStepsCount}`;
+        if (state.totalRounds === 0) return `${base} · Round ${state.currentRound} (∞)`;
+        if (state.totalRounds > 1) return `${base} · Round ${state.currentRound} of ${state.totalRounds}`;
+        return base;
+    }
+
     // Running View
     function initRunningView(state) {
         container.innerHTML = `
@@ -953,7 +1107,7 @@ export function Interval() {
     </div>
     <div class="interval-step-progress">
         <div class="step-label" id="interval-step-label">${escapeHtml(state.currentStepLabel || `Step ${state.currentStepIndex + 1}`)}</div>
-        <div class="step-counter" id="interval-step-counter">Step ${state.currentStepIndex + 1} of ${state.totalStepsCount}</div>
+        <div class="step-counter" id="interval-step-counter">${formatRunningCounter(state)}</div>
     </div>
     <div class="interval-step-dots" id="interval-step-dots">
         ${state.steps.map((_, i) => `<span class="dot ${i < state.currentStepIndex ? 'completed' : ''} ${i === state.currentStepIndex ? 'active' : ''}"></span>`).join('')}
@@ -1020,7 +1174,7 @@ export function Interval() {
         if (stepLabel) stepLabel.textContent = state.currentStepLabel || `Step ${state.currentStepIndex + 1}`;
 
         const stepCounter = container.querySelector('#interval-step-counter');
-        if (stepCounter) stepCounter.textContent = `Step ${state.currentStepIndex + 1} of ${state.totalStepsCount}`;
+        if (stepCounter) stepCounter.textContent = formatRunningCounter(state);
 
         const dotsEl = container.querySelector('#interval-step-dots');
         if (dotsEl) {
@@ -1120,18 +1274,14 @@ function openReplaceIntervalModal(newPreset, onReplaced) {
             <p>All ${LIMITS.MAX_INTERVAL_PRESETS} saved slots are used. Choose an interval to replace.</p>
         </div>
         <div class="replace-timer-list" style="max-height: 300px; overflow-y: auto;">
-            ${presets.map(s => {
-        const totalSecs = intervalTimerManager.getTotalTime(s.steps);
-        const stepCount = s.steps.length;
-        return `
+            ${presets.map(s => `
                     <div class="replace-item" data-id="${s.id}" style="padding: 12px; margin-bottom: 8px; background: var(--bg-secondary); border-radius: 12px; cursor: pointer;">
                         <div class="alarm-info">
                             <span class="alarm-time" style="font-size: 20px;">${escapeHtml(s.label || 'Interval')}</span>
-                            <span class="alarm-label" style="font-size: 14px;">${stepCount} step${stepCount !== 1 ? 's' : ''}, ${formatTime(totalSecs)} total</span>
+                            <span class="alarm-label" style="font-size: 14px;">${formatRoundsSummary(s.steps, s.rounds ?? 1)}</span>
                         </div>
                     </div>
-                `;
-    }).join('')}
+                `).join('')}
         </div>
     `;
 
@@ -1156,7 +1306,7 @@ function openReplaceIntervalModal(newPreset, onReplaced) {
 }
 
 // Ask for a name and save a finished interval that wasn't a saved preset (Save in its finish overlay)
-export function promptSaveInterval({ steps, soundId }) {
+export function promptSaveInterval({ steps, soundId, rounds = 1 }) {
     const overlay = showModal({
         title: 'Save Interval',
         content: `
@@ -1172,7 +1322,7 @@ export function promptSaveInterval({ steps, soundId }) {
         `,
         onSave: (saveOverlay) => {
             const name = saveOverlay.querySelector('#finish-interval-name').value || 'Interval';
-            const presetData = { label: name, soundId, steps };
+            const presetData = { label: name, soundId, steps, rounds };
             const result = intervalTimerManager.addPreset(presetData);
             if (result.success) {
                 showAlert('Interval saved!', 'Success');

@@ -14,6 +14,8 @@ class IntervalTimerManager {
     constructor() {
         this.steps = [];
         this.currentStepIndex = 0;
+        this.totalRounds = 1; // 1 = once, >1 = N rounds, 0 = loop forever
+        this.currentRound = 1;
         this.totalSecondsCurrentStep = 0;
         this.remainingSeconds = 0;
         this.stepEndsAt = 0; // Deadline (ms) of the current step while running
@@ -63,6 +65,8 @@ class IntervalTimerManager {
 
         this.steps = Array.isArray(state.steps) ? state.steps.filter(isPlainObject) : [];
         this.currentStepIndex = state.currentStepIndex || 0;
+        this.totalRounds = Number.isInteger(state.totalRounds) && state.totalRounds >= 0 ? state.totalRounds : 1;
+        this.currentRound = Number.isInteger(state.currentRound) && state.currentRound >= 1 ? state.currentRound : 1;
         this.totalSecondsCurrentStep = state.totalSecondsCurrentStep || 0;
         this.soundId = state.soundId || 'default';
         this.presetLabel = state.presetLabel || '';
@@ -87,6 +91,8 @@ class IntervalTimerManager {
         const state = {
             steps: this.steps,
             currentStepIndex: this.currentStepIndex,
+            totalRounds: this.totalRounds,
+            currentRound: this.currentRound,
             totalSecondsCurrentStep: this.totalSecondsCurrentStep,
             remainingSeconds: this.remainingSeconds,
             stepEndsAt: this.stepEndsAt,
@@ -158,11 +164,13 @@ class IntervalTimerManager {
     }
 
     // Playback
-    start(steps, soundId, presetLabel = '', presetId = null) {
+    start(steps, soundId, presetLabel = '', presetId = null, totalRounds = 1) {
         if (!steps || steps.length === 0) return;
 
         this.steps = steps.map(s => ({ ...s }));
         this.currentStepIndex = 0;
+        this.totalRounds = Number.isInteger(totalRounds) && totalRounds >= 0 ? totalRounds : 1;
+        this.currentRound = 1;
         this.soundId = soundId;
         this.presetLabel = presetLabel;
         this.activePresetId = presetId;
@@ -227,17 +235,52 @@ class IntervalTimerManager {
         }
     }
 
-    // Move past every step whose deadline has passed: normally one, but several after sleep or
-    // while the app was closed. Plays a single chime however many steps were skipped
+    // Move past every step (and round) whose deadline has passed: normally one, but several after
+    // sleep or while the app was closed. Plays a single chime however many steps were skipped
     advanceElapsedSteps(now) {
+        const cycleMs = this.getTotalTime(this.steps) * 1000;
+        if (cycleMs <= 0) {
+            this.finish({ playChime: true });
+            return;
+        }
+
         while (now >= this.stepEndsAt) {
             if (this.currentStepIndex >= this.steps.length - 1) {
-                // Last step — finish
+                if (this.totalRounds !== 0 && this.currentRound >= this.totalRounds) {
+                    this.finish({ playChime: true });
+                    return;
+                }
+
+                // Skip any extra whole rounds elapsed while asleep in O(1)
+                const overdueMs = now - this.stepEndsAt;
+                const extraWholeRounds = Math.floor(overdueMs / cycleMs);
+                if (extraWholeRounds > 0) {
+                    if (this.totalRounds === 0) {
+                        this.currentRound += extraWholeRounds;
+                        this.stepEndsAt += extraWholeRounds * cycleMs;
+                    } else {
+                        const remainingRounds = this.totalRounds - this.currentRound;
+                        const skipRounds = Math.min(extraWholeRounds, remainingRounds);
+                        this.currentRound += skipRounds;
+                        this.stepEndsAt += skipRounds * cycleMs;
+                        if (this.currentRound >= this.totalRounds && now >= this.stepEndsAt) {
+                            this.finish({ playChime: true });
+                            return;
+                        }
+                    }
+                }
+
+                this.currentRound++;
+                this.currentStepIndex = 0;
+            } else {
+                this.currentStepIndex++;
+            }
+
+            this.totalSecondsCurrentStep = stepSeconds(this.steps[this.currentStepIndex]);
+            if (this.totalSecondsCurrentStep <= 0) {
                 this.finish({ playChime: true });
                 return;
             }
-            this.currentStepIndex++;
-            this.totalSecondsCurrentStep = stepSeconds(this.steps[this.currentStepIndex]);
             // Chain from the previous deadline so time spent asleep counts toward the following steps
             this.stepEndsAt += this.totalSecondsCurrentStep * 1000;
         }
@@ -254,6 +297,7 @@ class IntervalTimerManager {
         const soundId = this.soundId;
         const presetLabel = this.presetLabel;
         const presetId = this.activePresetId;
+        const rounds = this.totalRounds;
 
         this.stopTicking();
         this.isRunning = false;
@@ -292,7 +336,8 @@ class IntervalTimerManager {
                     steps,
                     soundId,
                     presetLabel,
-                    presetId
+                    presetId,
+                    rounds
                 }
             });
         };
@@ -306,9 +351,9 @@ class IntervalTimerManager {
         const alert = notificationService.activeAlerts.find(a => a.id === INTERVAL_ALERT_ID);
         if (!alert) return;
 
-        const { steps, soundId, presetLabel, presetId } = alert.data;
+        const { steps, soundId, presetLabel, presetId, rounds } = alert.data;
         notificationService.stopAlert(INTERVAL_ALERT_ID);
-        this.start(steps, soundId, presetLabel, presetId);
+        this.start(steps, soundId, presetLabel, presetId, rounds ?? 1);
     }
 
     pause() {
@@ -353,6 +398,13 @@ class IntervalTimerManager {
             this._startCurrentStep();
             this.saveState();
             this.notify();
+        } else if (this.totalRounds === 0 || this.currentRound < this.totalRounds) {
+            audioManager.stopChime();
+            this.currentRound++;
+            this.currentStepIndex = 0;
+            this._startCurrentStep();
+            this.saveState();
+            this.notify();
         } else {
             this.finish();
         }
@@ -360,18 +412,16 @@ class IntervalTimerManager {
 
     previousStep() {
         if (!this.isRunning) return;
+        audioManager.stopChime();
         if (this.currentStepIndex > 0) {
-            audioManager.stopChime();
             this.currentStepIndex--;
-            this._startCurrentStep();
-            this.saveState();
-            this.notify();
-        } else {
-            audioManager.stopChime();
-            this._startCurrentStep();
-            this.saveState();
-            this.notify();
+        } else if (this.currentRound > 1) {
+            this.currentRound--;
+            this.currentStepIndex = this.steps.length - 1;
         }
+        this._startCurrentStep();
+        this.saveState();
+        this.notify();
     }
 
     getState() {
@@ -379,6 +429,8 @@ class IntervalTimerManager {
             steps: this.steps,
             currentStepIndex: this.currentStepIndex,
             totalStepsCount: this.steps.length,
+            totalRounds: this.totalRounds,
+            currentRound: this.currentRound,
             totalSecondsCurrentStep: this.totalSecondsCurrentStep,
             remainingSeconds: this.remainingSeconds,
             isRunning: this.isRunning,
