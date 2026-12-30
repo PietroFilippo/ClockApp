@@ -11,9 +11,10 @@ export function Navigation(activeTab, onTabChange) {
         { id: 'settings', label: 'Settings', icon: '⚙️' },
     ];
 
-    tabs.forEach(tab => {
+    tabs.forEach((tab, index) => {
         const button = document.createElement('button');
         button.className = `nav-item ${activeTab === tab.id ? 'active' : ''}`;
+        button.title = `${tab.label} (Ctrl+${index + 1})`;
         button.innerHTML = `
       <span class="nav-icon">${tab.icon}</span>
       <span class="nav-label">${tab.label}</span>

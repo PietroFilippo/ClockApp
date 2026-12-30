@@ -2,6 +2,8 @@ import { showAlert } from './notification.js';
 import { STORAGE_KEYS, LIMITS } from './constants.js';
 import { loadList } from './storage.js';
 
+export const SILENT_SOUND_ID = 'silent';
+
 class AudioManager {
     constructor() {
         this.builtInSounds = [
@@ -53,7 +55,12 @@ class AudioManager {
         return this.getAllSounds().find(s => s.id === id);
     }
 
+    isSilentSound(id) {
+        return id === SILENT_SOUND_ID;
+    }
+
     getSoundName(id) {
+        if (this.isSilentSound(id)) return 'Silent (visual only)';
         const sound = this.getSoundById(id);
         return sound ? sound.name : 'Radar (Default)';
     }
@@ -85,6 +92,10 @@ class AudioManager {
     }
 
     playAlarm(soundId) {
+        if (this.isSilentSound(soundId)) {
+            this.stopAlarm();
+            return Promise.resolve();
+        }
         return this._play(this.mainAudio, this.getSoundSrc(soundId), true);
     }
 
@@ -109,6 +120,10 @@ class AudioManager {
 
     // One-shot chime for interval steps
     playChime(soundId) {
+        if (this.isSilentSound(soundId)) {
+            this.stopChime();
+            return Promise.resolve();
+        }
         return this._play(this.chimeAudio, this.getSoundSrc(soundId));
     }
 
@@ -120,6 +135,7 @@ class AudioManager {
     // Preview methods
     playPreview(soundId) {
         this.stopPreview();
+        if (this.isSilentSound(soundId)) return Promise.resolve();
         const src = this.getSoundSrc(soundId);
         this.previewAudio.src = src;
         this.previewAudio.loop = false;

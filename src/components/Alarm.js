@@ -7,6 +7,7 @@ import { openSoundPicker } from '../utils/SoundPicker.js';
 import { openSoundSettingsModal } from '../utils/SoundSettingsModal.js';
 import { contextMenu } from '../utils/contextMenu.js';
 import { SwipeToDelete } from '../utils/SwipeToDelete.js';
+import { formatHHMMParts } from '../utils/time.js';
 
 export function Alarm() {
   const container = document.createElement('div');
@@ -85,13 +86,16 @@ export function Alarm() {
 
     const titleText = labelText + (alarm.repeat && alarm.repeat.length > 0 ? `, ${formatDays(alarm.repeat)}` : '');
 
+    const { time: displayTime, period } = formatHHMMParts(alarm.time);
+    const periodHtml = period ? `<span class="time-period">${period}</span>` : '';
+
     return `
         <div class="alarm-item swipe-container ${selectedAlarms.has(alarm.id) ? 'selected' : ''}" data-alarm-id="${alarm.id}" style="position:relative;">
           <div class="swipe-content">
            ${isEditing ? `<button class="delete-clock-btn" data-id="${alarm.id}">−</button><input type="checkbox" class="select-checkbox" data-id="${alarm.id}" ${selectedAlarms.has(alarm.id) ? 'checked' : ''}>` : ''}
            
             <div class="alarm-info" data-id="${alarm.id}" style="padding-left: ${isEditing ? '40px' : '0'}; transition: padding 0.3s; cursor: pointer; width: 100%;">
-              <span class="alarm-time ${!alarm.enabled ? 'disabled' : ''}">${alarm.time}</span>
+              <span class="alarm-time ${!alarm.enabled ? 'disabled' : ''}">${displayTime}${periodHtml}</span>
               <span class="alarm-label" title="${titleText}">${htmlContent}</span>
               ${snoozeText}
             </div>

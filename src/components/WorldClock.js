@@ -6,6 +6,7 @@ import { contextMenu } from '../utils/contextMenu.js';
 import { STORAGE_KEYS } from '../utils/constants.js';
 import { loadJSON } from '../utils/storage.js';
 import { SwipeToDelete } from '../utils/SwipeToDelete.js';
+import { formatClockParts } from '../utils/time.js';
 
 export function WorldClock() {
     const container = document.createElement('div');
@@ -143,17 +144,9 @@ export function WorldClock() {
         }
     }
 
-    function formatClockTime(timezone) {
-        try {
-            return new Date().toLocaleTimeString('en-US', {
-                timeZone: timezone,
-                hour: '2-digit',
-                minute: '2-digit',
-                hour12: false
-            });
-        } catch (e) {
-            return '--:--'; // Time zone unknown to this system
-        }
+    function formatClockTimeHTML(timezone, date = new Date()) {
+        const { time, period } = formatClockParts(date, { timeZone: timezone });
+        return period ? `${time}<span class="time-period">${period}</span>` : time;
     }
 
     // "GMT+5:30", "GMT-3" or "GMT"
@@ -183,7 +176,7 @@ export function WorldClock() {
               <span class="clock-label">${escapeHtml(clock.label)}</span>
               <span class="clock-timezone">${escapeHtml(clock.country || clock.timezone)} <span style="opacity: 0.6; font-size: 0.9em; margin-left: 5px;">${getGMTOffset(clock.timezone)}</span></span>
               </div>
-              <div class="clock-time">${formatClockTime(clock.timezone)}</div>
+              <div class="clock-time">${formatClockTimeHTML(clock.timezone)}</div>
           </div>
           ${isEditing ? `<input type="checkbox" class="select-checkbox" data-index="${index}" ${selectedClocks.has(index) ? 'checked' : ''} style="margin-left:12px;">` : ''}
           ${isEditing ? `<div class="drag-handle" draggable="true">≡</div>` : ''}
@@ -377,8 +370,8 @@ export function WorldClock() {
         if (draggedItemIndex !== null) return;
 
         container.querySelectorAll('.clock-time').forEach((el, index) => {
-            const time = formatClockTime(clocks[index].timezone);
-            if (el.textContent !== time) el.textContent = time;
+            const html = formatClockTimeHTML(clocks[index].timezone);
+            if (el.innerHTML !== html) el.innerHTML = html;
         });
     }
 

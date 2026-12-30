@@ -1,6 +1,7 @@
 import { showConfirm } from '../utils/notification.js';
 import { escapeHtml } from '../utils/sanitize.js';
 import { applyShortcuts, getUnavailableShortcuts } from '../utils/shortcuts.js';
+import { getTimeFormat, setTimeFormat } from '../utils/time.js';
 
 export function Settings() {
     const container = document.createElement('div');
@@ -20,10 +21,25 @@ export function Settings() {
             <div class="settings-list">
         `;
 
+        const timeFormat = getTimeFormat();
+        const timeFormatHtml = `
+            <div class="setting-item">
+                <div class="setting-item-row">
+                    <span class="setting-item-label">Time format</span>
+                    <select id="timeFormat" class="setting-select" aria-label="Time format">
+                        <option value="24h" ${timeFormat === '24h' ? 'selected' : ''}>24-hour</option>
+                        <option value="12h" ${timeFormat === '12h' ? 'selected' : ''}>12-hour (AM/PM)</option>
+                    </select>
+                </div>
+                <div class="setting-item-desc">Applies to World Clock, Alarms, and timer end times.</div>
+            </div>
+        `;
+
         if (isElectron) {
             content += `
                 <h3 class="settings-group-title">General</h3>
 
+                ${timeFormatHtml}
                 ${renderToggle('autoLaunch', 'Start at login', 'Open Clock App automatically when you log in.')}
                 ${renderToggle('minimizeToTray', 'Minimize to tray', 'Closing the window keeps the app running in the background.')}
 
@@ -93,6 +109,8 @@ export function Settings() {
         } else {
             // Browser Version
             content += `
+                <h3 class="settings-group-title">General</h3>
+                ${timeFormatHtml}
                 <div class="setting-item settings-download">
                     <h3>Get the desktop app</h3>
                     <p>
@@ -111,6 +129,11 @@ export function Settings() {
         `;
 
         container.innerHTML = content;
+
+        const timeFormatSelect = container.querySelector('#timeFormat');
+        if (timeFormatSelect) {
+            timeFormatSelect.onchange = (e) => setTimeFormat(e.target.value);
+        }
 
         if (isElectron) {
             attachListeners();

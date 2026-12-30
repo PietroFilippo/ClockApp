@@ -1,9 +1,12 @@
-import { audioManager } from './AudioManager.js';
+import { audioManager, SILENT_SOUND_ID } from './AudioManager.js';
 import { showModal } from './modal.js';
 import { escapeHtml } from './sanitize.js';
 
 export function openSoundPicker(currentSoundId, onSelect) {
-    const builtInSounds = audioManager.getBuiltInSounds();
+    const builtInSounds = [
+        { id: SILENT_SOUND_ID, name: 'Silent (visual only)', silent: true },
+        ...audioManager.getBuiltInSounds()
+    ];
     const customSounds = audioManager.getCustomSounds();
     let currentTab = 'pre-installed';
     let playingId = null;
@@ -50,9 +53,9 @@ export function openSoundPicker(currentSoundId, onSelect) {
                 <button type="button" class="picker-item-info" data-id="${s.id}" aria-pressed="${s.id === currentSoundId}">
                     <span class="picker-item-name" title="${escapeHtml(s.name)}">${escapeHtml(s.name)}</span>
                 </button>
-                <button type="button" class="picker-preview-btn ${playingId === s.id ? 'playing' : ''}" data-id="${s.id}" data-name="${escapeHtml(s.name)}" aria-label="${playingId === s.id ? 'Pause' : 'Preview'} ${escapeHtml(s.name)}">
+                ${s.silent ? '' : `<button type="button" class="picker-preview-btn ${playingId === s.id ? 'playing' : ''}" data-id="${s.id}" data-name="${escapeHtml(s.name)}" aria-label="${playingId === s.id ? 'Pause' : 'Preview'} ${escapeHtml(s.name)}">
                     ${playingId === s.id ? '⏸' : '▶'}
-                </button>
+                </button>`}
             </div>
         `).join('');
 

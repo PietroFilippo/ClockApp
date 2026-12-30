@@ -16,6 +16,7 @@ import { truncate } from './utils/notification.js';
 import { STORAGE_KEYS } from './utils/constants.js';
 import { initShortcuts } from './utils/shortcuts.js';
 import { initTaskbar } from './utils/taskbar.js';
+import { formatHHMM } from './utils/time.js';
 
 alarmManager.init();
 
@@ -54,7 +55,7 @@ function onNotificationRing(e) {
 
   if (alert.type === 'alarm') {
     const isSnooze = alert.data.isSnooze;
-    timeDisplay = isSnooze ? alert.title.match(/\((.*?)\)/)[1] : alert.data.alarm.time;
+    timeDisplay = isSnooze ? (alert.title.match(/\((.*?)\)/)?.[1] || formatHHMM(alert.data.alarm.time)) : formatHHMM(alert.data.alarm.time);
     title = isSnooze ? 'Snoozed alarm' : 'Alarm';
     label = truncate(alert.data.alarm.label || '', 60);
 
@@ -286,6 +287,18 @@ function updateNav() {
 render();
 initTaskbar();
 initUpdateBanner();
+
+// Ctrl+1..6 switches directly between tabs when no modal is open
+const TAB_ORDER = ['world-clock', 'alarm', 'stopwatch', 'timer', 'interval', 'settings'];
+window.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || !e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+  if (document.querySelector('.modal-overlay')) return;
+  const idx = Number(e.key) - 1;
+  if (Number.isInteger(idx) && idx >= 0 && idx < TAB_ORDER.length) {
+    e.preventDefault();
+    onTabChange(TAB_ORDER[idx]);
+  }
+});
 
 // Offline cache for the browser build only (service workers can't run on Electron's file:// pages)
 if (import.meta.env.PROD && 'serviceWorker' in navigator && !window.electronAPI) {

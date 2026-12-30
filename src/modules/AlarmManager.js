@@ -1,6 +1,7 @@
 import { STORAGE_KEYS } from '../utils/constants.js';
 import { notificationService } from '../services/NotificationService.js';
 import { loadJSON, loadList, isPlainObject } from '../utils/storage.js';
+import { formatClockString } from '../utils/time.js';
 
 const MINUTE_MS = 60 * 1000;
 // Alarms and snoozes that came due while the PC was asleep (or the app was closed) still ring
@@ -175,7 +176,7 @@ export class AlarmManager {
 
     // when: the minute the alarm was due (earlier than now if it was missed while the PC slept)
     triggerAlarm(alarm, isSnooze = false, when = new Date()) {
-        const timeStr = toTimeString(when);
+        const timeStr = formatClockString(when);
         const title = isSnooze ? `Snooze (${timeStr})` : `Alarm (${timeStr})`;
 
         notificationService.triggerAlert({
@@ -276,10 +277,10 @@ export class AlarmManager {
         return this.alarms;
     }
 
-    // alarm id -> "HH:MM" when the snooze ends, for display
+    // alarm id -> formatted time when the snooze ends, for display
     getSnoozedAlarms() {
         return Object.fromEntries(
-            Object.entries(this.snoozedAlarms).map(([id, dueAt]) => [id, toTimeString(new Date(dueAt))])
+            Object.entries(this.snoozedAlarms).map(([id, dueAt]) => [id, formatClockString(new Date(dueAt))])
         );
     }
 }
