@@ -96,6 +96,8 @@ export class NotificationService {
                 if (currentAlert.type === 'alarm') {
                     autoDuration = settings.alarmAutoActionDuration || 0;
                     if (settings.alarmTimeoutAction === 'snooze') action = 'snooze';
+                    // Loud for at least half of the time it rings, or a short alarm would never be heard
+                    if (autoDuration > 0) audioManager.limitFade(autoDuration * 1000 / 2);
                 } else if (currentAlert.type === 'timer' || (currentAlert.type === 'interval' && !currentAlert.silent)) {
                     autoDuration = settings.timerAutoActionDuration || 0;
                     if (settings.timerTimeoutAction === 'repeat') action = 'repeat';

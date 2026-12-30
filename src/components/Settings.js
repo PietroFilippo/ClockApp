@@ -39,7 +39,7 @@ export function Settings() {
             </div>
         `;
         // Kept with the renderer's own data like the time format, so the browser version has it too
-        const fadeInHtml = renderToggle('alarmFadeIn', 'Fade in alarms', 'Alarms start quiet and reach full volume in 30 seconds.', audioManager.isAlarmFadeIn());
+        const fadeInHtml = renderToggle('alarmFadeIn', 'Fade in alarms', 'Alarms start quiet and reach full volume within 30 seconds.', audioManager.isAlarmFadeIn());
 
         if (isElectron) {
             content += `
@@ -222,6 +222,7 @@ export function Settings() {
                         value="${displayValue}"
                         placeholder="Seconds"
                         min="1"
+                        step="any"
                         max="${MAX_DURATION_SECONDS}"
                         aria-label="${escapeHtml(label)} in seconds">
                     <span class="custom-duration-unit">seconds</span>
@@ -232,7 +233,7 @@ export function Settings() {
         `;
     }
 
-    const toDuration = (text) => Math.min(MAX_DURATION_SECONDS, Math.max(1, Math.round(Number(text))));
+    const toDuration = (text) => Math.min(MAX_DURATION_SECONDS, Math.max(1, Number(text)));
 
     function attachListeners() {
         // Toggles

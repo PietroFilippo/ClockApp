@@ -33,7 +33,7 @@ A desktop clock app inspired by the iOS Clock app, built with **Electron**, **Vi
 | **Notification style** | Windows notification, App popup, Both, or None (sounds and the in-app overlay still work) |
 | **Popup position** | Corner presets or Custom via **Choose a spot on screen** |
 | **Close popup after** | 5 s – 10 min, Custom (seconds), or Never (0); closing or auto-closing a popup only hides it without stopping the alert |
-| **Fade in alarms** | Alarms start quiet and reach full volume in 30 seconds |
+| **Fade in alarms** | Alarms start quiet and reach full volume within 30 seconds (sooner when **Ring for** is shorter) |
 | **Ring when interval finishes** | Keeps ringing when an interval ends instead of playing a brief chime |
 | **Ring for** / **Then** | Separate timeouts and actions for timers/ringing intervals (Stop/Repeat) and alarms (Stop/Snooze); Until dismissed (0) disables automatic actions |
 | **Global shortcuts** | System-wide stopwatch shortcuts (off on new installs; existing installs keep their setting); conflicts are flagged in Settings and **Shortcuts** |

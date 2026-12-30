@@ -35,6 +35,7 @@ class AudioManager {
         this.mainAudio.volume = this.volume;
         this.fadeInterval = null;
         this.fadeStartedAt = 0;
+        this.fadeDuration = FADE_IN_MS;
 
         // Interval step chimes get their own channel so they never cut off a ringing alarm
         this.chimeAudio = new Audio();
@@ -107,6 +108,7 @@ class AudioManager {
         }
         if (fadeInFrom !== null) {
             this.fadeStartedAt = fadeInFrom;
+            this.fadeDuration = FADE_IN_MS;
             this.fadeInterval = setInterval(() => this._applyAlarmVolume(), FADE_STEP_MS);
         }
         this._applyAlarmVolume();
@@ -121,6 +123,11 @@ class AudioManager {
         localStorage.setItem(STORAGE_KEYS.ALARM_FADE_IN, String(enabled));
     }
 
+    // Reach full volume sooner, for an alarm that stops by itself before the fade would end
+    limitFade(ms) {
+        this.fadeDuration = Math.min(this.fadeDuration, ms);
+    }
+
     _stopFade() {
         clearInterval(this.fadeInterval);
         this.fadeInterval = null;
@@ -130,7 +137,7 @@ class AudioManager {
     _applyAlarmVolume() {
         let level = 1;
         if (this.fadeInterval !== null) {
-            const progress = Math.max(0, Math.min(1, (Date.now() - this.fadeStartedAt) / FADE_IN_MS));
+            const progress = Math.max(0, Math.min(1, (Date.now() - this.fadeStartedAt) / this.fadeDuration));
             // Squared, because loudness is heard on a curve: a straight line sounds loud almost at once
             level = FADE_START + (1 - FADE_START) * progress ** 2;
             if (progress >= 1) this._stopFade();
