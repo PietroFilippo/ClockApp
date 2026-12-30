@@ -44,9 +44,11 @@
     justify-content: center;
     align-items: center;
     position: relative;
-    width: 300px;
-    height: 300px;
-    margin: 0 auto 30px;
+    /* Shrinks with the window so the controls below stay in view without scrolling */
+    --ring-size: clamp(130px, calc(100vh - 460px), 300px);
+    width: var(--ring-size);
+    height: var(--ring-size);
+    margin: 0 auto clamp(8px, calc(100vh - 640px), 30px);
 }
 
 /* Grey track under the orange arc, like the card mini-ring */
@@ -54,9 +56,10 @@
     stroke: var(--ring-track);
 }
 
-/* The SVG has fixed 300px attributes: never let flex shrink it (it would crop the circle) */
+/* Drawn in a 300px space (its viewBox) and scaled to the container */
 .timer-display-container .progress-ring {
-    flex: none;
+    width: 100%;
+    height: 100%;
 }
 
 .timer-display-center {
@@ -75,7 +78,7 @@
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    font-size: 64px;
+    font-size: calc(var(--ring-size) * 0.215);
     font-weight: 200;
     font-variant-numeric: tabular-nums;
     line-height: 1;
@@ -153,22 +156,8 @@
     transform-origin: center;
 }
 
-/* Short windows: the SVG ring has fixed 300px attributes, so scale it down to keep the controls in view */
+/* Short windows: tighten what surrounds the ring as well */
 @media (max-height: 600px) {
-    .timer-display-container {
-        width: 160px;
-        height: 160px;
-        margin-bottom: 8px;
-    }
-
-    .progress-ring {
-        transform: rotate(-90deg) scale(calc(160 / 300));
-    }
-
-    .timer-display-text {
-        font-size: 36px;
-    }
-
     .timer-end-time {
         font-size: 12px;
     }

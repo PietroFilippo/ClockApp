@@ -385,3 +385,9 @@
     opacity: 0.5;
     cursor: default;
 }
+
+.clock-empty-msg {
+    margin-top: 50px;
+    text-align: center;
+    color: var(--text-secondary);
+}

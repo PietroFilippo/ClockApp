@@ -112,6 +112,8 @@ input:checked+.slider:before {
     text-align-last: right;
     direction: rtl;
     max-width: 70%;
+    /* As wide as the chosen option, so the arrow sits next to it */
+    field-sizing: content;
     border-radius: 6px;
 }
 

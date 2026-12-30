@@ -7,6 +7,7 @@ import { STORAGE_KEYS } from '../utils/constants.js';
 import { loadJSON } from '../utils/storage.js';
 import { SwipeToDelete } from '../utils/SwipeToDelete.js';
 import { formatClockParts, formatClockString } from '../utils/time.js';
+import { isWindowVisible } from '../utils/visibility.js';
 
 export function WorldClock() {
     const container = document.createElement('div');
@@ -60,6 +61,12 @@ export function WorldClock() {
           <div id="world-clock-scrubber" class="world-clock-scrubber" style="display: none;"></div>
           <div class="clock-list"></div>
         `;
+        }
+
+        // Nothing left to edit: leave edit mode, which hides the + button
+        if (isEditing && clocks.length === 0) {
+            isEditing = false;
+            selectedClocks.clear();
         }
 
         // Update header
@@ -150,6 +157,7 @@ export function WorldClock() {
                 editBtn.textContent = isEditing ? 'Done' : 'Edit';
                 editBtn.classList.remove('danger');
             }
+            editBtn.style.visibility = clocks.length > 0 ? 'visible' : 'hidden';
         }
 
         const addBtn = container.querySelector('#add-clock-btn');
@@ -168,6 +176,12 @@ export function WorldClock() {
         if (!clockList) return;
 
         clockList.classList.toggle('edit-mode', isEditing);
+
+        clockList.querySelector('.clock-empty-msg')?.remove();
+        if (clocks.length === 0) {
+            clockList.innerHTML = '<p class="clock-empty-msg">No clocks yet. Add a city with the + button.</p>';
+            return;
+        }
 
         // Map of existing elements by index
         const existingCards = new Map();
@@ -246,7 +260,7 @@ export function WorldClock() {
         }
     }
 
-    // Relative calendar day ("Today"/"Tomorrow"/"Yesterday"), hour diff ("+3HRS", "+8h 30m"), and daytime flag
+    // Relative calendar day ("Today"/"Tomorrow"/"Yesterday"), hour diff ("+3HRS", "+8:30HRS"), and daytime flag
     function getRelativeCityMeta(timezone, refDate = new Date()) {
         try {
             const parts = new Intl.DateTimeFormat('en-CA', {
@@ -285,13 +299,8 @@ export function WorldClock() {
                 const absMin = Math.abs(diffMin);
                 const h = Math.floor(absMin / 60);
                 const m = absMin % 60;
-                if (m === 0) {
-                    offsetLabel = `${sign}${h}${h === 1 ? 'HR' : 'HRS'}`;
-                } else if (h === 0) {
-                    offsetLabel = `${sign}${m}m`;
-                } else {
-                    offsetLabel = `${sign}${h}h ${m}m`;
-                }
+                if (m === 0) offsetLabel = `${sign}${h}${h === 1 ? 'HR' : 'HRS'}`;
+                else offsetLabel = `${sign}${h}:${String(m).padStart(2, '0')}HRS`;
             }
 
             return {
@@ -558,7 +567,7 @@ export function WorldClock() {
 
     function updateTimes() {
         // Pause updates during drag to avoid visual glitches
-        if (draggedItemIndex !== null) return;
+        if (draggedItemIndex !== null || !isWindowVisible()) return;
 
         const refDate = getReferenceDate();
         updateScrubberReadout();
@@ -806,11 +815,13 @@ export function WorldClock() {
     renderClocks();
 
     const intervalId = setInterval(updateTimes, 1000);
+    document.addEventListener('window-visibility', updateTimes);
 
     return {
         element: container,
         cleanup: () => {
             clearInterval(intervalId);
+            document.removeEventListener('window-visibility', updateTimes);
             swipe.destroy();
         }
     };

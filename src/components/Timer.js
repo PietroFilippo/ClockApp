@@ -10,6 +10,7 @@ import { contextMenu } from '../utils/contextMenu.js';
 import { STORAGE_KEYS, LIMITS } from '../utils/constants.js';
 import { SwipeToDelete } from '../utils/SwipeToDelete.js';
 import { formatTime, formatClockString, attachTimeInputValidation } from '../utils/time.js';
+import { isWindowVisible } from '../utils/visibility.js';
 
 const QUICK_PRESETS = [
     { label: '1m', h: 0, m: 1, s: 0 },
@@ -87,7 +88,6 @@ export function Timer() {
     function render() {
         loadRecents();
         loadSaved();
-        const activeTimers = timerManager.getAllTimers();
 
         // Determine which mode to show
         let newMode;
@@ -378,14 +378,12 @@ export function Timer() {
     // List View
     function initListView() {
         const activeTimers = timerManager.getAllTimers();
-        const hasActiveTimers = activeTimers.length > 0;
         const canAddMore = activeTimers.length < LIMITS.MAX_ACTIVE_TIMERS;
         const hasListItems = activeTab === 'saved' ? savedTimers.length > 0 : recents.length > 0;
-        const showEditBtn = hasListItems || hasActiveTimers;
 
         container.innerHTML = `
       <div class="header">
-        <button class="header-btn" id="edit-recents-btn" style="visibility: ${showEditBtn ? 'visible' : 'hidden'}">${isEditing ? 'Done' : 'Edit'}</button>
+        <button class="header-btn" id="edit-recents-btn" style="visibility: ${hasListItems ? 'visible' : 'hidden'}">${isEditing ? 'Done' : 'Edit'}</button>
         <h1>Timers</h1>
         <div class="add-btn-container">
           <button class="header-btn" id="cancel-edit-timer-btn" style="display: none;">Cancel</button>
@@ -445,7 +443,7 @@ export function Timer() {
         const pausedClass = timer.isPaused ? 'paused' : '';
 
         return `
-      <div class="timer-card ${pausedClass}" data-timer-id="${timer.id}">
+      <div class="timer-card ${pausedClass}" role="button" tabindex="0" data-timer-id="${timer.id}">
         <div class="timer-card-ring">
           <svg width="44" height="44">
             <circle
@@ -567,6 +565,14 @@ export function Timer() {
         return false;
     }
 
+    function startTimer({ hours, minutes, seconds, label, soundId }) {
+        if (timerManager.getActiveTimerCount() >= LIMITS.MAX_ACTIVE_TIMERS) {
+            showAlert(`${LIMITS.MAX_ACTIVE_TIMERS} timers are already running. Cancel one to start another.`, 'Too many timers');
+            return;
+        }
+        timerManager.start(hours, minutes, seconds, label, soundId);
+    }
+
     function startFromInlinePicker() {
         const h = Number(container.querySelector('#hours').value);
         const m = Number(container.querySelector('#minutes').value);
@@ -590,9 +596,9 @@ export function Timer() {
                 editBtn.textContent = isEditing ? 'Done' : 'Edit';
                 editBtn.classList.remove('danger');
             }
-            const hasActive = timerManager.getActiveTimerCount() > 0;
+            // Only recents and saved timers have an edit mode
             const hasItems = activeTab === 'saved' ? savedTimers.length > 0 : recents.length > 0;
-            editBtn.style.visibility = (hasItems || hasActive) ? 'visible' : 'hidden';
+            editBtn.style.visibility = hasItems ? 'visible' : 'hidden';
         }
         const audioBtn = container.querySelector('#audio-settings-btn');
         const cancelBtn = container.querySelector('#cancel-edit-timer-btn');
@@ -629,7 +635,7 @@ export function Timer() {
       </div>
       <button type="button" class="timer-detail-label" title="Click to edit timer">${escapeHtml(timer.label || 'Timer')}</button>
       <div class="timer-display-container">
-        <svg class="progress-ring" width="300" height="300">
+        <svg class="progress-ring" viewBox="0 0 300 300">
           <circle
             class="progress-ring__track"
             stroke-width="8"
@@ -870,8 +876,10 @@ export function Timer() {
                     updates.seconds = seconds;
                 }
 
-                timerManager.updateActiveTimer(timerId, updates);
                 audioManager.setLastUsedSound(soundId);
+                if (!timerManager.updateActiveTimer(timerId, updates)) {
+                    showAlert('This timer finished while you were editing it.', 'Changes not saved');
+                }
             }
         });
 
@@ -940,14 +948,14 @@ export function Timer() {
     function startSaved(id) {
         const saved = savedTimers.find(s => s.id === id);
         if (saved) {
-            timerManager.start(saved.hours, saved.minutes, saved.seconds, saved.label, saved.soundId);
+            startTimer(saved);
         }
     }
 
     function startRecent(id) {
         const recent = recents.find(r => r.id === id);
         if (recent) {
-            timerManager.start(recent.hours, recent.minutes, recent.seconds, recent.label, recent.soundId);
+            startTimer(recent);
         }
     }
 
@@ -960,7 +968,7 @@ export function Timer() {
           <div class="alarm-item recent-item swipe-container ${selectedRecents.has(timer.id) ? 'selected' : ''}" style="position:relative;">
             <div class="swipe-content">
               ${isEditing ? `<button class="delete-clock-btn delete-recent-btn" data-id="${timer.id}">−</button><input type="checkbox" class="select-checkbox" data-id="${timer.id}" ${selectedRecents.has(timer.id) ? 'checked' : ''}>` : ''}
-              <div class="alarm-info recent-item-info" data-id="${timer.id}" data-type="${type}" style="padding-left: ${isEditing ? '40px' : '0'}; transition: padding 0.3s; cursor: pointer; width: 100%;">
+              <div class="alarm-info recent-item-info" role="button" tabindex="0" data-id="${timer.id}" data-type="${type}" style="padding-left: ${isEditing ? '40px' : '0'}; transition: padding 0.3s; cursor: pointer; width: 100%;">
                 <span class="alarm-time" style="font-size: 32px;">${timeString}</span>
                 <span class="alarm-label" title="${escapeHtml(timer.label || 'Timer')}">${escapeHtml(timer.label || 'Timer')}</span>
               </div>
@@ -1111,6 +1119,13 @@ export function Timer() {
         const hasRecents = recents.length > 0;
         const hasSaved = savedTimers.length > 0;
 
+        // Nothing left to edit in this tab: leave edit mode
+        if (isEditing && !(activeTab === 'saved' ? hasSaved : hasRecents)) {
+            isEditing = false;
+            selectedRecents.clear();
+            updateListHeaderState();
+        }
+
         if (!hasRecents && !hasSaved) {
             recentsContainer.innerHTML = '';
             return;
@@ -1232,6 +1247,13 @@ export function Timer() {
         updateRecentsSection();
     }
 
+    // A paused timer sends no ticks, but the time it would finish at keeps moving
+    function updatePausedEndTimes() {
+        if (isWindowVisible() && timerManager.getAllTimers().some(timer => timer.isPaused)) onTimersTick();
+    }
+    const pausedInterval = setInterval(updatePausedEndTimes, 1000);
+    document.addEventListener('window-visibility', updatePausedEndTimes);
+
     // Register events
     document.addEventListener('timers-tick', onTimersTick);
     document.addEventListener('timer-added', onTimerAdded);
@@ -1245,6 +1267,8 @@ export function Timer() {
     return {
         element: container,
         cleanup: () => {
+            clearInterval(pausedInterval);
+            document.removeEventListener('window-visibility', updatePausedEndTimes);
             document.removeEventListener('timers-tick', onTimersTick);
             document.removeEventListener('timer-added', onTimerAdded);
             document.removeEventListener('timer-removed', onTimerRemoved);

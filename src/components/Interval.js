@@ -28,7 +28,7 @@ function formatRoundsSummary(steps, rounds = 1) {
     const stepCount = steps.length;
     const stepLabel = `${stepCount} step${stepCount !== 1 ? 's' : ''}`;
     const cycleSecs = intervalTimerManager.getTotalTime(steps);
-    if (rounds === 0) return `${stepLabel}, ${formatTime(cycleSecs)} / round · ∞`;
+    if (rounds === 0) return `${stepLabel}, ${formatTime(cycleSecs)} per round, repeats until stopped`;
     if (rounds > 1) return `${stepLabel} × ${rounds}, ${formatTime(cycleSecs * rounds)} total`;
     return `${stepLabel}, ${formatTime(cycleSecs)} total`;
 }
@@ -125,7 +125,7 @@ export function Interval() {
     let isEditing = false;
     let selectedPresets = new Set();
     let currentMode = null; // 'picker' | 'running'
-    let lastRenderedStepIndex = -1; // To optimize rebuilding the upcoming list
+    let lastRenderedPosition = ''; // Round and step the upcoming list was built for
 
     // Draft state (interval creation)
     let draftSteps = [];
@@ -631,6 +631,12 @@ export function Interval() {
     function render() {
         const state = intervalTimerManager.getState();
 
+        // Nothing left to edit: leave edit mode
+        if (isEditing && intervalTimerManager.getPresets().length === 0) {
+            isEditing = false;
+            selectedPresets.clear();
+        }
+
         let newMode;
         if (state.isRunning || state.isPaused) {
             newMode = 'running';
@@ -753,12 +759,7 @@ export function Interval() {
         if (labelInput) {
             labelInput.addEventListener('input', () => {
                 updateDraftState();
-                const counter = container.querySelector('#interval-label-counter');
-                if (counter) {
-                    const len = labelInput.value.length;
-                    counter.textContent = `${len}/30`;
-                    counter.classList.toggle('at-limit', len >= 30);
-                }
+                updateLabelCounter();
             });
         }
 
@@ -870,6 +871,14 @@ export function Interval() {
         updateHeaderState();
     }
 
+    function updateLabelCounter() {
+        const labelInput = container.querySelector('#interval-label');
+        const counter = container.querySelector('#interval-label-counter');
+        const len = labelInput.value.length;
+        counter.textContent = `${len}/30`;
+        counter.classList.toggle('at-limit', len >= 30);
+    }
+
     function updatePickerView() {
         const roundsSelect = container.querySelector('#interval-rounds');
         if (roundsSelect && Number(roundsSelect.value) !== draftRounds) {
@@ -888,6 +897,12 @@ export function Interval() {
         const labelInput = container.querySelector('#interval-label');
 
         if (!recentsContainer) return;
+
+        // Adding a step or saving the interval clears the label
+        if (labelInput && labelInput.value !== draftLabel) {
+            labelInput.value = draftLabel;
+            updateLabelCounter();
+        }
 
         if (draftSteps.length === 0) {
             if (startIntervalBtn) startIntervalBtn.style.display = 'none';
@@ -928,11 +943,6 @@ export function Interval() {
 
         if (startIntervalBtn) startIntervalBtn.style.display = '';
         if (saveIntervalBtn) saveIntervalBtn.style.display = '';
-
-        if (labelInput) {
-            labelInput.value = draftLabel;
-            labelInput.placeholder = 'Step name';
-        }
 
         attachInlineStepTimeEditors(recentsContainer, draftSteps, () => {
             saveDraft();
@@ -1069,7 +1079,7 @@ export function Interval() {
             <div class="alarm-item recent-item swipe-container ${selectedPresets.has(preset.id) ? 'selected' : ''}" style="position:relative;">
                 <div class="swipe-content">
                     ${isEditing ? `<button class="delete-clock-btn delete-recent-btn" data-id="${preset.id}">−</button><input type="checkbox" class="select-checkbox" data-id="${preset.id}" ${selectedPresets.has(preset.id) ? 'checked' : ''}>` : ''}
-                    <div class="alarm-info recent-item-info" data-id="${preset.id}" data-type="interval" style="padding-left: ${isEditing ? '40px' : '0'}; transition: padding 0.3s; cursor: pointer; width: 100%;">
+                    <div class="alarm-info recent-item-info" role="button" tabindex="0" data-id="${preset.id}" data-type="interval" style="padding-left: ${isEditing ? '40px' : '0'}; transition: padding 0.3s; cursor: pointer; width: 100%;">
                         <span class="alarm-time" style="font-size: 32px;">${escapeHtml(preset.label || 'Interval')}</span>
                         <span class="alarm-label">
                             ${summary}
@@ -1089,10 +1099,10 @@ export function Interval() {
     }
 
     function formatRunningCounter(state) {
-        const base = `Step ${state.currentStepIndex + 1} of ${state.totalStepsCount}`;
-        if (state.totalRounds === 0) return `${base} · Round ${state.currentRound} (∞)`;
-        if (state.totalRounds > 1) return `${base} · Round ${state.currentRound} of ${state.totalRounds}`;
-        return base;
+        const step = `${state.currentStepIndex + 1} of ${state.totalStepsCount}`;
+        if (state.totalRounds === 1) return `Step ${step}`;
+        const round = state.totalRounds === 0 ? state.currentRound : `${state.currentRound} of ${state.totalRounds}`;
+        return `Round ${round}, step ${step}`;
     }
 
     // Running View
@@ -1113,7 +1123,7 @@ export function Interval() {
         ${state.steps.map((_, i) => `<span class="dot ${i < state.currentStepIndex ? 'completed' : ''} ${i === state.currentStepIndex ? 'active' : ''}"></span>`).join('')}
     </div>
     <div class="timer-display-container">
-        <svg class="progress-ring" width="300" height="300">
+        <svg class="progress-ring" viewBox="0 0 300 300">
           <circle
             class="progress-ring__track"
             stroke-width="8"
@@ -1148,7 +1158,16 @@ export function Interval() {
         ${renderUpcomingSteps(state)}
     </div>
 `;
-        container.querySelector('#interval-cancel-btn').onclick = () => intervalTimerManager.cancel();
+        container.querySelector('#interval-cancel-btn').onclick = () => {
+            // Starting an unsaved interval empties the draft: put its steps back instead of losing them
+            const { activePresetId, steps, totalRounds } = intervalTimerManager.getState();
+            if (!activePresetId && draftSteps.length === 0) {
+                draftSteps = steps.map(step => ({ ...step }));
+                draftRounds = totalRounds;
+                saveDraft();
+            }
+            intervalTimerManager.cancel();
+        };
         container.querySelector('#interval-prev-btn').onclick = () => intervalTimerManager.previousStep();
         container.querySelector('#interval-skip-btn').onclick = () => intervalTimerManager.skipStep();
         container.querySelector('#interval-pause-btn').onclick = () => {
@@ -1161,8 +1180,10 @@ export function Interval() {
         container.querySelector('#audio-settings-btn').onclick = () => openSoundSettingsModal(() => render());
 
         updateProgress(state.remainingSeconds, state.totalSecondsCurrentStep);
-        lastRenderedStepIndex = state.currentStepIndex;
+        lastRenderedPosition = positionOf(state);
     }
+
+    const positionOf = (state) => `${state.currentRound}/${state.currentStepIndex}`;
 
     function updateRunningView(state) {
         const display = container.querySelector('.timer-display-text');
@@ -1202,21 +1223,25 @@ export function Interval() {
         }
 
         // Only rebuild the upcoming list when the step changes, not on every tick
-        if (state.currentStepIndex !== lastRenderedStepIndex) {
+        if (positionOf(state) !== lastRenderedPosition) {
             const upcomingEl = container.querySelector('#interval-upcoming');
             if (upcomingEl) upcomingEl.innerHTML = renderUpcomingSteps(state);
-            lastRenderedStepIndex = state.currentStepIndex;
+            lastRenderedPosition = positionOf(state);
         }
     }
 
     function renderUpcomingSteps(state) {
-        if (state.currentStepIndex >= state.totalStepsCount - 1) return '';
+        // On the last step of a round, what comes next is the following round
+        const isLastStep = state.currentStepIndex >= state.totalStepsCount - 1;
+        const hasNextRound = state.totalRounds === 0 || state.currentRound < state.totalRounds;
+        if (isLastStep && !hasNextRound) return '';
 
-        const upcoming = state.steps.slice(state.currentStepIndex + 1);
+        const firstIndex = isLastStep ? 0 : state.currentStepIndex + 1;
+        const upcoming = state.steps.slice(firstIndex);
         return `
-                <div class="interval-upcoming-title">Up next</div>
+                <div class="interval-upcoming-title">${isLastStep ? `Up next, round ${state.currentRound + 1}` : 'Up next'}</div>
                 ${upcoming.map((step, i) => {
-            const realIndex = state.currentStepIndex + 1 + i;
+            const realIndex = firstIndex + i;
             const totalSecs = (step.hours || 0) * 3600 + (step.minutes || 0) * 60 + (step.seconds || 0);
             return `
                     <div class="interval-step-item ${i === 0 ? 'next-step' : ''}">

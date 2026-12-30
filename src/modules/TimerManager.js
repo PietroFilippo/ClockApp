@@ -350,16 +350,14 @@ class TimerManager {
         if (!timer || !Number.isFinite(deltaSeconds)) return false;
 
         const now = Date.now();
-        if (timer.isPaused) {
-            const currentMs = timer.remainingMs ?? timer.remainingSeconds * 1000;
-            timer.remainingMs = Math.max(1000, currentMs + deltaSeconds * 1000);
-            timer.remainingSeconds = Math.ceil(timer.remainingMs / 1000);
-        } else {
-            const currentMs = Math.max(0, timer.endsAt - now);
-            const newMs = Math.max(1000, currentMs + deltaSeconds * 1000);
-            timer.endsAt = now + newMs;
-            timer.remainingSeconds = Math.ceil(newMs / 1000);
-        }
+        const currentMs = timer.isPaused
+            ? timer.remainingMs ?? timer.remainingSeconds * 1000
+            : Math.max(0, timer.endsAt - now);
+        const newMs = Math.min(LIMITS.MAX_TIMER_SECONDS * 1000, Math.max(1000, currentMs + deltaSeconds * 1000));
+
+        if (timer.isPaused) timer.remainingMs = newMs;
+        else timer.endsAt = now + newMs;
+        timer.remainingSeconds = Math.ceil(newMs / 1000);
 
         timer.totalSeconds = Math.max(timer.totalSeconds, timer.remainingSeconds);
         this.saveState();
