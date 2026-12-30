@@ -58,14 +58,33 @@
 .lap-item {
     display: flex;
     justify-content: space-between;
+    align-items: baseline;
     padding: 15px 0;
     border-bottom: 1px solid var(--separator-color);
     color: var(--text-secondary);
 }
 
-.lap-item span:last-child {
+.lap-item.lap-current .lap-name {
     color: var(--text-primary);
+}
+
+.lap-times {
+    display: flex;
+    align-items: baseline;
+    gap: 18px;
     font-variant-numeric: tabular-nums;
+}
+
+.lap-total {
+    font-size: 13px;
+    color: var(--text-secondary);
+    font-weight: 400;
+}
+
+.lap-duration {
+    color: var(--text-primary);
+    min-width: 72px;
+    text-align: right;
 }
 
 .color-dot {
@@ -75,13 +94,10 @@
     border: 2px solid rgba(255, 255, 255, 0.3);
 }
 
-.lap-item.lap-fastest span,
-.lap-item.lap-slowest span {
+.lap-item.lap-fastest .lap-name,
+.lap-item.lap-fastest .lap-duration,
+.lap-item.lap-slowest .lap-name,
+.lap-item.lap-slowest .lap-duration {
     font-weight: 600;
-}
-
-/* The highlight color (set inline on the row) applies to the lap time as well as the lap number */
-.lap-item.lap-fastest span:last-child,
-.lap-item.lap-slowest span:last-child {
     color: inherit;
 }

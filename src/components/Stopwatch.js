@@ -435,7 +435,11 @@ export function Stopwatch() {
     const canvas = container.querySelector('#analog-stopwatch-canvas');
     if (canvas && !analogInstance) {
       analogInstance = new AnalogStopwatch(canvas);
-      analogInstance.draw(stopwatchManager.getElapsed());
+      const elapsed = stopwatchManager.getElapsed();
+      const lapElapsed = stopwatchManager.laps.length > 0
+        ? Math.max(0, elapsed - stopwatchManager.previousLapTime)
+        : null;
+      analogInstance.draw(elapsed, lapElapsed);
     }
   }
 
@@ -548,18 +552,39 @@ export function Stopwatch() {
     track.addEventListener('pointercancel', onPointerUp);
   }
 
+  function updateLiveUI(elapsed) {
+    const formattedTotal = formatTime(elapsed);
+    const display = container.querySelector('.stopwatch-display');
+    if (display && display.textContent !== formattedTotal) {
+      display.textContent = formattedTotal;
+    }
+
+    const currentLapMs = Math.max(0, elapsed - stopwatchManager.previousLapTime);
+    const lapHandMs = stopwatchManager.laps.length > 0 ? currentLapMs : null;
+    if (analogInstance) analogInstance.draw(elapsed, lapHandMs);
+
+    const readout = container.querySelector('.analog-digital-readout');
+    if (readout && readout.textContent !== formattedTotal) {
+      readout.textContent = formattedTotal;
+    }
+
+    // Update the live current-lap row in place without rebuilding the list
+    const liveLapEl = container.querySelector('.lap-current-time');
+    if (liveLapEl) {
+      const formattedLap = formatTime(currentLapMs);
+      if (liveLapEl.textContent !== formattedLap) liveLapEl.textContent = formattedLap;
+    }
+    const liveTotalEl = container.querySelector('.lap-current-total');
+    if (liveTotalEl && liveTotalEl.textContent !== formattedTotal) {
+      liveTotalEl.textContent = formattedTotal;
+    }
+  }
+
   function startInterval() {
     if (intervalId) return;
     // Always update both views so the swipe shows current data
     const tick = () => {
-      const elapsed = stopwatchManager.getElapsed();
-      // Digital display
-      const display = container.querySelector('.stopwatch-display');
-      if (display) display.textContent = formatTime(elapsed);
-      // Analog display
-      if (analogInstance) analogInstance.draw(elapsed);
-      const readout = container.querySelector('.analog-digital-readout');
-      if (readout) readout.textContent = formatTime(elapsed);
+      updateLiveUI(stopwatchManager.getElapsed());
       intervalId = requestAnimationFrame(tick);
     };
     intervalId = requestAnimationFrame(tick);
@@ -579,18 +604,7 @@ export function Stopwatch() {
   }
 
   function updateDisplay(state) {
-    const elapsed = stopwatchManager.getElapsed();
-    // Update both displays
-    const display = container.querySelector('.stopwatch-display');
-    if (display) {
-      const newTime = formatTime(elapsed);
-      if (display.textContent !== newTime) {
-        display.textContent = newTime;
-      }
-    }
-    if (analogInstance) analogInstance.draw(elapsed);
-    const readout = container.querySelector('.analog-digital-readout');
-    if (readout) readout.textContent = formatTime(elapsed);
+    updateLiveUI(stopwatchManager.getElapsed());
   }
 
   function renderControls(state) {
@@ -616,16 +630,28 @@ export function Stopwatch() {
     if (!lapsList) return;
 
     const { fastestIndex, slowestIndex } = getLapStats(state.laps);
+    const hasCurrentLap = state.isRunning || state.elapsed > 0;
 
-    // Build a lightweight fingerprint from lap count + key data points + colors
-    const fingerprint = state.laps.length === 0
+    // Build a lightweight fingerprint from lap count + key data points + colors + active lap presence
+    const fingerprint = !hasCurrentLap && state.laps.length === 0
       ? 'empty'
-      : `${state.laps.length}|${state.laps[0].lapTime}|${state.laps[state.laps.length - 1].lapTime}|${fastestIndex}|${slowestIndex}|${fastestColor}|${slowestColor}`;
+      : `${hasCurrentLap}|${state.laps.length}|${state.laps[0]?.lapTime ?? 0}|${state.laps[state.laps.length - 1]?.lapTime ?? 0}|${fastestIndex}|${slowestIndex}|${fastestColor}|${slowestColor}`;
 
     if (fingerprint === lastLapsFingerprint) return;
     lastLapsFingerprint = fingerprint;
 
-    const newHTML = state.laps.map((lap, index) => {
+    const currentLapMs = Math.max(0, state.elapsed - state.previousLapTime);
+    const currentRowHTML = hasCurrentLap ? `
+      <div class="lap-item lap-current">
+        <span class="lap-name">Lap ${state.laps.length + 1}</span>
+        <span class="lap-times">
+          <span class="lap-total lap-current-total" title="Total elapsed">${formatTime(state.elapsed)}</span>
+          <span class="lap-duration lap-current-time">${formatTime(currentLapMs)}</span>
+        </span>
+      </div>
+    ` : '';
+
+    const recordedHTML = state.laps.map((lap, index) => {
       let lapClass = 'lap-item';
       let lapStyle = '';
       if (index === fastestIndex && state.laps.length >= 2) {
@@ -637,12 +663,16 @@ export function Stopwatch() {
       }
       return `
                 <div class="${lapClass}" ${lapStyle}>
-                    <span>Lap ${state.laps.length - index}</span>
-                    <span>${formatTime(lap.lapTime)}</span>
+                    <span class="lap-name">Lap ${state.laps.length - index}</span>
+                    <span class="lap-times">
+                      <span class="lap-total" title="Total elapsed">${formatTime(lap.totalTime)}</span>
+                      <span class="lap-duration">${formatTime(lap.lapTime)}</span>
+                    </span>
                 </div>
             `;
     }).join('');
 
+    const newHTML = currentRowHTML + recordedHTML;
     if (lapsList.innerHTML !== newHTML) {
       lapsList.innerHTML = newHTML;
     }

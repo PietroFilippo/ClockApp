@@ -13,6 +13,7 @@ export class AnalogStopwatch {
         // (set in stopwatch-analog.css) so small windows get a smaller, still crisp dial
         this.cssSize = 300;
         this.lastElapsedMs = 0;
+        this.lastLapElapsedMs = null;
 
         // Center and radius
         this.cx = this.cssSize / 2;
@@ -26,13 +27,14 @@ export class AnalogStopwatch {
 
         // Colors
         this.handColor = '#ff9f0a';
+        this.lapHandColor = '#0a84ff';
         this.tickColor = '#d1d1d6';
         this.numberColor = '#d1d1d6';
         this.subHandColor = '#ffffff';
 
         this.resize();
         this.resizeObserver = new ResizeObserver(() => {
-            if (this.resize()) this.draw(this.lastElapsedMs);
+            if (this.resize()) this.draw(this.lastElapsedMs, this.lastLapElapsedMs);
         });
         this.resizeObserver.observe(canvas);
     }
@@ -56,9 +58,10 @@ export class AnalogStopwatch {
         return true;
     }
 
-    draw(elapsedMs) {
+    draw(elapsedMs, lapElapsedMs = null) {
         if (!this.ctx) return;
         this.lastElapsedMs = elapsedMs;
+        this.lastLapElapsedMs = lapElapsedMs;
         const ctx = this.ctx;
         const size = this.cssSize;
 
@@ -66,7 +69,11 @@ export class AnalogStopwatch {
         ctx.drawImage(this.face, 0, 0, size, size);
 
         this.drawMinutesHand(elapsedMs);
-        this.drawSecondsHand(elapsedMs);
+        // iOS-style blue lap hand underneath the orange main hand once at least one lap is recorded
+        if (lapElapsedMs !== null) {
+            this.drawSecondsHand(lapElapsedMs, this.lapHandColor, false);
+        }
+        this.drawSecondsHand(elapsedMs, this.handColor, true);
     }
 
     drawOuterDial(ctx) {
@@ -190,7 +197,7 @@ export class AnalogStopwatch {
         ctx.fill();
     }
 
-    drawSecondsHand(elapsedMs) {
+    drawSecondsHand(elapsedMs, color = this.handColor, drawCenterCap = true) {
         const ctx = this.ctx;
         const cx = this.cx;
         const cy = this.cy;
@@ -209,7 +216,7 @@ export class AnalogStopwatch {
             cx + Math.cos(secondAngle + Math.PI) * tailLen,
             cy + Math.sin(secondAngle + Math.PI) * tailLen
         );
-        ctx.strokeStyle = this.handColor;
+        ctx.strokeStyle = color;
         ctx.lineWidth = 2;
         ctx.stroke();
 
@@ -220,13 +227,15 @@ export class AnalogStopwatch {
             cx + Math.cos(secondAngle) * handLen,
             cy + Math.sin(secondAngle) * handLen
         );
-        ctx.strokeStyle = this.handColor;
+        ctx.strokeStyle = color;
         ctx.lineWidth = 2;
         ctx.stroke();
 
+        if (!drawCenterCap) return;
+
         ctx.beginPath();
         ctx.arc(cx, cy, 5, 0, Math.PI * 2);
-        ctx.fillStyle = this.handColor;
+        ctx.fillStyle = color;
         ctx.fill();
 
         ctx.beginPath();
